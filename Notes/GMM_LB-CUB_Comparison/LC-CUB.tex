@@ -1,0 +1,534 @@
+\documentclass[11pt, a4paper]{article}
+\usepackage[a4paper, margin=2.2cm]{geometry}
+\usepackage{fontspec}
+\usepackage[english, bidi=basic, provide=*]{babel}
+\babelprovide[import, onchar=ids fonts]{english}
+\babelfont{rm}{Noto Sans}
+
+\usepackage{amsmath, amssymb, amsthm}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\usepackage{mdframed}
+\usepackage{hyperref}
+
+% Define Palette
+\definecolor{gmmred}{RGB}{160, 24, 24}
+\definecolor{gmmbg}{RGB}{253, 242, 242}
+\definecolor{lbcubblue}{RGB}{20, 50, 110}
+\definecolor{lbcubbg}{RGB}{240, 244, 250}
+\definecolor{exgreen}{RGB}{24, 110, 50}
+\definecolor{exbg}{RGB}{242, 250, 244}
+\definecolor{accentrule}{RGB}{200, 210, 225}
+
+% Custom Box Styles
+\mdfdefinestyle{gmmbox}{
+  linecolor=gmmred,
+  linewidth=1.5pt,
+  backgroundcolor=gmmbg,
+  innertopmargin=10pt,
+  innerbottommargin=10pt,
+  innerleftmargin=12pt,
+  innerrightmargin=12pt,
+  roundcorner=3pt
+}
+
+\mdfdefinestyle{lbcubbox}{
+  linecolor=lbcubblue,
+  linewidth=1.5pt,
+  backgroundcolor=lbcubbg,
+  innertopmargin=10pt,
+  innerbottommargin=10pt,
+  innerleftmargin=12pt,
+  innerrightmargin=12pt,
+  roundcorner=3pt
+}
+
+\mdfdefinestyle{examplebox}{
+  linecolor=exgreen,
+  linewidth=1.5pt,
+  backgroundcolor=exbg,
+  innertopmargin=10pt,
+  innerbottommargin=10pt,
+  innerleftmargin=12pt,
+  innerrightmargin=12pt,
+  roundcorner=3pt
+}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=lbcubblue,
+  urlcolor=lbcubblue
+}
+
+\title{\textbf{\LARGE Step-by-Step Guide: Latent Block CUB Model}\\[0.5em]
+\large Comparative Derivation against the Gaussian Mixture Model via MCEM \& Gibbs Sampling}
+\author{\textbf{Statistical Modeling Group}}
+\date{\today}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+This guide provides a rigorous side-by-side development of the \textbf{Latent Block CUB (LB-CUB)} model for bivariate ordinal rating data matrices, contrasting each step directly against the standard \textbf{Gaussian Mixture Model (GMM)}. We highlight data generation, complete-data likelihoods, the intractability of the standard Expectation-Maximization (EM) E-step in co-clustering, and the resolution via Gibbs sampling within a stochastic E-step framework (Monte Carlo EM).
+\end{abstract}
+
+\hrule height 1pt
+\vspace{1em}
+
+\section{Overview \& Pedagogical Framework}
+To understand the Latent Block CUB model, it is helpful to contrast it with the univariate/multivariate Gaussian Mixture Model. Throughout this document:
+\begin{itemize}
+    \item \textcolor{gmmred}{\textbf{Gaussian Mixture Model (GMM) steps}} appear highlighted in dark red boxes.
+    \item \textcolor{lbcubblue}{\textbf{Latent Block CUB (LB-CUB) general formulas}} appear in blue boxes.
+    \item \textcolor{exgreen}{\textbf{Concrete Worked Example ($5 \times 4$ Matrix)}} steps appear in green boxes.
+\end{itemize}
+
+---
+
+\section{Step 1: Data Structure \& Observed Variables}
+
+\begin{mdframed}[style=gmmbox]
+\textcolor{gmmred}{\textbf{GMM — Data Matrix}}
+\vspace{0.5em}
+
+Consider $N$ independent continuous observations $\mathbf{x} = (x_1, x_2, \dots, x_N)^T$, where each $x_i \in \mathbb{R}^p$.
+\begin{itemize}
+    \item \textbf{Data Structure:} $N \times p$ sample matrix.
+    \item \textbf{Domain:} Continuous space $\mathbb{R}^p$.
+    \item \textbf{Clustering Dimension:} Single dimension (clustering $N$ items/subjects).
+\end{itemize}
+\end{mdframed}
+
+\begin{mdframed}[style=lbcubbox]
+\textcolor{lbcubblue}{\textbf{LB-CUB — Data Matrix \& Missingness Indicator}}
+\vspace{0.5em}
+
+Consider an ordinal data matrix $\mathbf{X} = (x_{ij})$ of dimension $I \times J$, representing the ratings given by $I$ subjects to $J$ items. Each entry $x_{ij} \in \{1, 2, \dots, m\}$ is an ordinal score on a discrete scale of length $m$.
+\begin{itemize}
+    \item \textbf{Data Structure:} $I \times J$ matrix of ratings.
+    \item \textbf{Domain:} Discrete ordinal set $\{1, 2, \dots, m\}$.
+    \item \textbf{Sparsity / Missingness Indicator:} Let $\mathbf{S} = (s_{ij})$ be a binary indicator matrix of dimension $I \times J$ defined as:
+    \[
+    s_{ij} = \begin{cases} 1, & \text{if } x_{ij} \text{ is observed} \\ 0, & \text{if } x_{ij} \text{ is missing} \end{cases}
+    \]
+    \item \textbf{Clustering Dimension:} Bivariate / Co-clustering (simultaneous clustering of $I$ rows into $G$ row-clusters and $J$ columns into $M$ column-clusters).
+\end{itemize}
+\end{mdframed}
+
+\begin{mdframed}[style=examplebox]
+\textcolor{exgreen}{\textbf{Worked Example — $5 \times 4$ Sparse Rating Matrix}}
+\vspace{0.5em}
+
+Consider $I=5$ subjects giving ratings on $m=5$ Likert scale options across $J=4$ items, where exactly 2 ratings are missing per row (NA):
+
+\[
+\mathbf{X} = \begin{pmatrix}
+4 & \text{NA} & 5 & \text{NA} \\
+\text{NA} & 1 & \text{NA} & 2 \\
+5 & 4 & \text{NA} & \text{NA} \\
+\text{NA} & \text{NA} & 2 & 1 \\
+3 & \text{NA} & \text{NA} & 4
+\end{pmatrix}, \quad
+\mathbf{S} = \begin{pmatrix}
+1 & 0 & 1 & 0 \\
+0 & 1 & 0 & 1 \\
+1 & 1 & 0 & 0 \\
+0 & 0 & 1 & 1 \\
+1 & 0 & 0 & 1
+\end{pmatrix}
+\]
+
+We set $G=2$ row clusters (e.g., High Responders vs. Low Responders) and $M=2$ column clusters (e.g., Positively Evaluated vs. Negatively Evaluated items).
+
+\vspace{0.5em}
+\textbf{Python Data Representation:}
+\begin{verbatim}
+import numpy as np
+
+# 5x4 matrix with np.nan for missing entries (m = 5 Likert options)
+X = np.array([[4, np.nan, 5, np.nan],
+              [np.nan, 1, np.nan, 2],
+              [5, 4, np.nan, np.nan],
+              [np.nan, np.nan, 2, 1],
+              [3, np.nan, np.nan, 4]])
+
+# Binary indicator matrix for observed entries (S_ij = 1 if observed)
+S = ~np.isnan(X)
+\end{verbatim}
+\end{mdframed}
+
+---
+
+\section{Step 2: Component Distributions \& Parameters}
+
+\begin{mdframed}[style=gmmbox]
+\textcolor{gmmred}{\textbf{GMM — Component Probability Density Function}}
+\vspace{0.5em}
+
+A $K$-component GMM models $x_i$ as a mixture of Gaussian distributions:
+\[
+f(x_i \mid \boldsymbol{\theta}) = \sum_{k=1}^K \pi_k \, \phi(x_i \mid \boldsymbol{\mu}_k, \boldsymbol{\Sigma}_k)
+\]
+where $\phi(x_i \mid \boldsymbol{\mu}_k, \boldsymbol{\Sigma}_k) = \frac{1}{(2\pi)^{p/2}|\boldsymbol{\Sigma}_k|^{1/2}} \exp\left(-\frac{1}{2}(x_i - \boldsymbol{\mu}_k)^T \boldsymbol{\Sigma}_k^{-1} (x_i - \boldsymbol{\mu}_k)\right)$.
+\begin{itemize}
+    \item \textbf{Parameters:} Mixture weights $\boldsymbol{\pi} = (\pi_1, \dots, \pi_K)$, component means $\boldsymbol{\mu}_k$, and covariance matrices $\boldsymbol{\Sigma}_k$.
+\end{itemize}
+\end{mdframed}
+
+\begin{mdframed}[style=lbcubbox]
+\textcolor{lbcubblue}{\textbf{LB-CUB — Latent Variables \& Complete Likelihood with Sparsity}}
+\vspace{0.5em}
+
+Define binary matrix indicators $\mathbf{Z} = (z_{ig})$ for row membership ($z_{ig} = 1$ if row $i$ belongs to cluster $g$) and $\mathbf{W} = (w_{jm})$ for column membership ($w_{jm} = 1$ if column $j$ belongs to cluster $m$).
+
+Under the Latent Block Model conditional independence assumption with ignorable missingness (MAR/MCAR):
+\[
+L_c(\boldsymbol{\theta}; \mathbf{X}, \mathbf{S}, \mathbf{Z}, \mathbf{W}) = \prod_{i=1}^I \prod_{g=1}^G w_g^{z_{ig}} \times \prod_{j=1}^J \prod_{m=1}^M v_m^{w_{jm}} \times \prod_{i=1}^I \prod_{j=1}^J \prod_{g=1}^G \prod_{m=1}^M \left[ P(x_{ij} \mid \pi_{gm}, \xi_{gm}) \right]^{s_{ij} z_{ig} w_{jm}}
+\]
+Missing values ($s_{ij} = 0$) do not contribute to the likelihood term.
+\end{mdframed}
+
+\begin{mdframed}[style=examplebox]
+\textcolor{exgreen}{\textbf{Worked Example — CUB Block Parameters for $G=2, M=2$}}
+\vspace{0.5em}
+
+We define $2 \times 2 = 4$ CUB blocks over scale $m=5$. For CUB$(\pi_{gm}, \xi_{gm})$, recall:
+\[
+P(x_{ij} = r \mid \pi_{gm}, \xi_{gm}) = \pi_{gm} \binom{4}{r-1} \xi_{gm}^{5-r} (1-\xi_{gm})^{r-1} + (1-\pi_{gm})\frac{1}{5}
+\]
+Suppose current parameter estimates at iteration $t$ are:
+\begin{itemize}
+    \item Row weights: $\boldsymbol{w} = (w_1, w_2) = (0.6, 0.4)$. Column weights: $\boldsymbol{v} = (v_1, v_2) = (0.5, 0.5)$.
+    \item Block $(1,1)$: $(\pi_{11}, \xi_{11}) = (0.8, 0.1)$ (high feeling $\rightarrow$ high rating scores around 5).
+    \item Block $(1,2)$: $(\pi_{12}, \xi_{12}) = (0.7, 0.8)$ (low feeling $\rightarrow$ low rating scores around 1--2).
+    \item Block $(2,1)$: $(\pi_{21}, \xi_{21}) = (0.5, 0.5)$ (moderate).
+    \item Block $(2,2)$: $(\pi_{22}, \xi_{22}) = (0.9, 0.9)$ (strongly low ratings).
+\end{itemize}
+
+\vspace{0.5em}
+\textbf{Python CUB Probability Mass Function:}
+\begin{verbatim}
+from scipy.special import comb
+
+def cub_pmf(r, pi, xi, m=5):
+    """Calculates P(X = r) for CUB(pi, xi) on scale 1...m"""
+    bin_term = comb(m - 1, r - 1) * (xi ** (m - r)) * ((1 - xi) ** (r - 1))
+    return pi * bin_term + (1 - pi) / m
+\end{verbatim}
+\end{mdframed}
+
+---
+
+\section{Step 3: Latent Variables \& Complete-Data Likelihood}
+
+\begin{mdframed}[style=gmmbox]
+\textcolor{gmmred}{\textbf{GMM — Latent Variables \& Complete Likelihood}}
+\vspace{0.5em}
+
+Let $\mathbf{z}_i = (z_{i1}, \dots, z_{iK})$ be binary indicator vectors where $z_{ik} = 1$ if observation $i$ belongs to component $k$.
+\[
+L_c(\boldsymbol{\theta}; \mathbf{x}, \mathbf{z}) = \prod_{i=1}^N \prod_{k=1}^K \left[ \pi_k \, \phi(x_i \mid \boldsymbol{\mu}_k, \boldsymbol{\Sigma}_k) \right]^{z_{ik}}
+\]
+The log-likelihood factorizes cleanly over observations:
+\[
+\ell_c(\boldsymbol{\theta}) = \sum_{i=1}^N \sum_{k=1}^K z_{ik} \left[ \log \pi_k + \log \phi(x_i \mid \boldsymbol{\mu}_k, \boldsymbol{\Sigma}_k) \right]
+\]
+\end{mdframed}
+
+\begin{mdframed}[style=lbcubbox]
+\textcolor{lbcubblue}{\textbf{LB-CUB — Latent Variables \& Complete Likelihood}}
+\vspace{0.5em}
+
+Define binary matrix indicators $\mathbf{Z} = (z_{ig})$ for row membership ($z_{ig} = 1$ if row $i$ belongs to cluster $g$) and $\mathbf{W} = (w_{jm})$ for column membership ($w_{jm} = 1$ if column $j$ belongs to cluster $m$).
+
+Under the Latent Block Model conditional independence assumption:
+\[
+L_c(\boldsymbol{\theta}; \mathbf{X}, \mathbf{Z}, \mathbf{W}) = \prod_{i=1}^I \prod_{g=1}^G w_g^{z_{ig}} \times \prod_{j=1}^J \prod_{m=1}^M v_m^{w_{jm}} \times \prod_{i=1}^I \prod_{j=1}^J \prod_{g=1}^G \prod_{m=1}^M \left[ P(x_{ij} \mid \pi_{gm}, \xi_{gm}) \right]^{z_{ig} w_{jm}}
+\]
+\end{mdframed}
+
+\begin{mdframed}[style=examplebox]
+\textcolor{exgreen}{\textbf{Worked Example — Complete Likelihood Evaluation}}
+\vspace{0.5em}
+
+Suppose initial cluster state matrices are:
+\[
+\mathbf{Z}^{(0)} = \begin{pmatrix}
+1 & 0 \\ 0 & 1 \\ 1 & 0 \\ 0 & 1 \\ 1 & 0
+\end{pmatrix}, \quad
+\mathbf{W}^{(0)} = \begin{pmatrix}
+1 & 0 \\ 1 & 0 \\ 0 & 1 \\ 0 & 1
+\end{pmatrix}
+\]
+For observed entry $x_{11} = 4$ ($s_{11}=1, z_{11}=1, w_{11}=1$), the likelihood contribution uses CUB parameter $(\pi_{11}, \xi_{11}) = (0.8, 0.1)$:
+\[
+P(x_{11}=4 \mid 0.8, 0.1) = 0.8 \times \binom{4}{3} (0.1)^1 (0.9)^3 + 0.2 \times 0.2 = 0.8 \times 4 \times 0.0729 + 0.04 = 0.27328
+\]
+Missing entry $x_{12} = \text{NA}$ ($s_{12} = 0$) contributes $[P(x_{12})]^0 = 1$ to the product.
+
+\vspace{0.5em}
+\textbf{Python Log-Likelihood Contribution:}
+\begin{verbatim}
+# Evaluate cell (1, 1) where rating = 4, pi=0.8, xi=0.1
+p_11 = cub_pmf(r=4, pi=0.8, xi=0.1)  # returns 0.27328
+log_like_cell = np.log(p_11)        # returns -1.2973
+\end{verbatim}
+\end{mdframed}
+
+---
+
+\section{Step 4: Detailed E-Step \& Conditional Expectation Derivation}
+
+The goal of the E-step is to compute the $Q$-function, defined as the expectation of the complete-data log-likelihood with respect to the latent variables given observed data and current parameters $\boldsymbol{\theta}^{(t)}$:
+\[
+Q(\boldsymbol{\theta} \mid \boldsymbol{\theta}^{(t)}) = \mathbb{E}_{\text{Latent} \mid \text{Observed}, \boldsymbol{\theta}^{(t)}} \left[ \ell_c(\boldsymbol{\theta}) \right]
+\]
+
+\begin{mdframed}[style=gmmbox]
+\textcolor{gmmred}{\textbf{GMM — Analytical Conditional Expectation}}
+\vspace{0.5em}
+
+In GMM, the expected value of latent indicator $z_{ik}$ evaluates to its posterior probability (responsibility $\gamma_{ik}^{(t)}$):
+\[
+\gamma_{ik}^{(t)} = \mathbb{E}[z_{ik} \mid x_i, \boldsymbol{\theta}^{(t)}] = \mathbb{P}(z_{ik} = 1 \mid x_i, \boldsymbol{\theta}^{(t)})
+\]
+Applying Bayes' Theorem step-by-step:
+\begin{align*}
+\gamma_{ik}^{(t)} &= \frac{\mathbb{P}(z_{ik} = 1, x_i \mid \boldsymbol{\theta}^{(t)})}{\mathbb{P}(x_i \mid \boldsymbol{\theta}^{(t)})} = \frac{\mathbb{P}(z_{ik} = 1 \mid \boldsymbol{\theta}^{(t)}) f(x_i \mid z_{ik} = 1, \boldsymbol{\theta}^{(t)})}{\sum_{l=1}^K \mathbb{P}(z_{il} = 1 \mid \boldsymbol{\theta}^{(t)}) f(x_i \mid z_{il} = 1, \boldsymbol{\theta}^{(t)})}\\[0.5em]
+&= \frac{\pi_k^{(t)} \, \phi(x_i \mid \boldsymbol{\mu}_k^{(t)}, \boldsymbol{\Sigma}_k^{(t)})}{\sum_{l=1}^K \pi_l^{(t)} \, \phi(x_i \mid \boldsymbol{\mu}_l^{(t)}, \boldsymbol{\Sigma}_l^{(t)})}
+\end{align*}
+Because observations $x_i$ are independent, the joint conditional probability factorizes across rows into independent categorical distributions in $\mathcal{O}(NK)$ operations.
+\end{mdframed}
+
+\begin{mdframed}[style=lbcubbox]
+\textcolor{lbcubblue}{\textbf{LB-CUB — Intractability of Joint Expectation}}
+\vspace{0.5em}
+
+In LB-CUB, the complete-data log-likelihood depends on cross-product interactions $z_{ig} w_{jm}$:
+\[
+\mathbb{E}[z_{ig} w_{jm} \mid \mathbf{X}, \boldsymbol{\theta}^{(t)}] = \mathbb{P}(z_{ig} = 1, w_{jm} = 1 \mid \mathbf{X}, \boldsymbol{\theta}^{(t)})
+\]
+Attempting to compute this joint posterior distribution yields:
+\[
+P(\mathbf{Z}, \mathbf{W} \mid \mathbf{X}, \boldsymbol{\theta}^{(t)}) = \frac{\prod_{i,g} w_g^{z_{ig}} \prod_{j,m} v_m^{w_{jm}} \prod_{i,j,g,m} [P(x_{ij} \mid \pi_{gm}, \xi_{gm})]^{z_{ig} w_{jm}}}{\sum_{\mathbf{Z}'} \sum_{\mathbf{W}'} \left( \prod_{i,g} w_g^{z'_{ig}} \prod_{j,m} v_m^{w'_{jm}} \prod_{i,j,g,m} [P(x_{ij} \mid \pi_{gm}, \xi_{gm})]^{z'_{ig} w'_{jm}} \right)}
+\]
+\textbf{Mechanism of Intractability:} Row labels $\mathbf{Z}$ and column labels $\mathbf{W}$ are cross-dependent given $\mathbf{X}$. Marginalizing requires summing over $G^I \times M^J$ terms. For an $I=100, J=50, G=3, M=3$ matrix, $3^{100} \times 3^{50} \approx 7.15 \times 10^{71}$ operations are required, making exact E-step calculation computationally impossible.
+\end{mdframed}
+
+\begin{mdframed}[style=examplebox]
+\textcolor{exgreen}{\textbf{Worked Example — Demonstrating Intractability on $5 \times 4$ Matrix}}
+\vspace{0.5em}
+
+Even for our small $5 \times 4$ matrix with $G=2$ and $M=2$:
+\begin{itemize}
+    \item Total possible row cluster configurations $|\mathcal{Z}| = 2^5 = 32$.
+    \item Total possible column cluster configurations $|\mathcal{W}| = 2^4 = 16$.
+    \item Exact joint normalization denominator requires summing $32 \times 16 = 512$ product terms.
+\end{itemize}
+While 512 is small, scaling to $I=50, J=40$ yields $2^{50} \times 2^{40} \approx 1.26 \times 10^{27}$ terms, demonstrating why exact marginalization fails.
+
+\vspace{0.5em}
+\textbf{Python Complexity Check:}
+\begin{verbatim}
+I, J, G, M = 50, 40, 2, 2
+num_configurations = (G ** I) * (M ** J)
+print(f"Total joint configurations: {num_configurations:.2e}")
+# Output: Total joint configurations: 1.24e+27 (Intractable!)
+\end{verbatim}
+\end{mdframed}
+
+---
+
+\section{Step 5: E-Step Resolution — Gibbs Sampling Mechanics}
+
+\begin{mdframed}[style=gmmbox]
+\textcolor{gmmred}{\textbf{GMM — Direct Sampling (Baseline Context)}}
+\vspace{0.5em}
+
+If one were to sample cluster assignments in GMM rather than taking exact expectations, each $z_i$ can be sampled independently in a single direct step:
+\[
+\mathbf{z}_i \sim \text{Categorical}(\gamma_{i1}^{(t)}, \dots, \gamma_{iK}^{(t)})
+\]
+No iterative Gibbs sampler is required for GMM because rows do not depend on each other given $\boldsymbol{\theta}^{(t)}$.
+\end{mdframed}
+
+\begin{mdframed}[style=lbcubbox]
+\textcolor{lbcubblue}{\textbf{Intuitive Concept: What is Gibbs Sampling Doing Here?}}
+\vspace{0.5em}
+
+Think of co-clustering as trying to organize a \textbf{wedding seating chart} of $I$ guests across $J$ tables:
+\begin{itemize}
+    \item Guest happiness depends on table assignment, but optimal table assignments depend on who is sitting at them. Calculating the best joint seating chart all at once requires checking $G^I \times M^J$ combinations—more than the number of atoms in the universe.
+    \item \textbf{The Gibbs Solution (Divide \& Conquer):} 
+    \begin{enumerate}
+        \item \textbf{Freeze almost everything:} Lock in current seats for 99 guests and all tables.
+        \item \textbf{Focus on one item:} Ask: \emph{``Given where everyone else is sitting right now, what is the probability Guest 1 belongs at Table 1 vs Table 2?''}
+        \item \textbf{Weighted Roll:} Roll a die weighted by these exact probabilities to assign Guest 1 a new seat.
+        \item \textbf{Sweep across:} Repeat for Guest 2, 3, \dots, $I$, then freeze guests and update table clusters one by one.
+    \end{enumerate}
+\end{itemize}
+By continually updating one variable at a time conditional on all others, the sequence of draws rapidly converges to sample from the true, complex joint posterior distribution.
+\end{mdframed}
+
+\begin{mdframed}[style=examplebox]
+\textcolor{exgreen}{\textbf{Worked Example — Single Gibbs Sweep on Row 1}}
+\vspace{0.5em}
+
+Let us sample a new row label $\mathbf{z}_1^{(1)}$ for Row 1 ($\mathbf{X}_{1\cdot} = (4, \text{NA}, 5, \text{NA})$), given current column assignments $\mathbf{W}^{(0)} = ((1,0), (1,0), (0,1), (0,1))^T$:
+
+1. \textbf{Observed columns for Row 1:} $j=1$ (in Col-Cluster 1, rating 4) and $j=3$ (in Col-Cluster 2, rating 5). Columns 2 and 4 have $s_{12}=s_{14}=0$ and are skipped.
+
+2. \textbf{Log Unnormalized Probability for Cluster $g=1$ ($z_{11}=1$):}
+\[
+\ln a_{11} = \ln w_1 + \ln P(x_{11}=4 \mid \pi_{11}, \xi_{11}) + \ln P(x_{13}=5 \mid \pi_{12}, \xi_{12})
+\]
+Given $P(x_{11}=4 \mid 0.8, 0.1) \approx 0.273$ and $P(x_{13}=5 \mid 0.7, 0.8) \approx 0.063$:
+\[
+\ln a_{11} = \ln(0.6) + \ln(0.273) + \ln(0.063) = -0.5108 - 1.2983 - 2.7646 = -4.5737 \implies a_{11} = 0.0103
+\]
+
+3. \textbf{Log Unnormalized Probability for Cluster $g=2$ ($z_{12}=1$):}
+Using parameters $(\pi_{21}, \xi_{21})$ and $(\pi_{22}, \xi_{22})$:
+\[
+\ln a_{12} = \ln w_2 + \ln P(x_{11}=4 \mid \pi_{21}, \xi_{21}) + \ln P(x_{13}=5 \mid \pi_{22}, \xi_{22}) = -6.821 \implies a_{12} = 0.0011
+\]
+
+4. \textbf{Normalize \& Draw:}
+\[
+p_{11} = \frac{0.0103}{0.0103 + 0.0011} = 0.9035, \quad p_{12} = 0.0965
+\]
+We roll a weighted die: with $90.35\%$ probability, we assign $\mathbf{z}_1^{(1)} = (1, 0)$.
+
+\vspace{0.5em}
+\textbf{Python Gibbs Update for Single Row:}
+\begin{verbatim}
+# Calculate conditional probabilities and sample row assignment
+log_a = np.array([-4.5737, -6.821])
+a = np.exp(log_a - np.max(log_a))  # Log-sum-exp stabilization
+probs = a / np.sum(a)              # [0.9035, 0.0965]
+
+# Sample cluster index from Categorical distribution
+sampled_g = np.random.choice([0, 1], p=probs)
+\end{verbatim}
+\end{mdframed}
+
+---
+
+\section{Step 6: The M-Step — Parameter Updates}
+
+\begin{mdframed}[style=gmmbox]
+\textcolor{gmmred}{\textbf{GMM — Exact Closed-Form Updates}}
+\vspace{0.5em}
+
+Using the responsibilities $\gamma_{ik}^{(t)}$:
+\[
+\pi_k^{(t+1)} = \frac{1}{N} \sum_{i=1}^N \gamma_{ik}^{(t)}, \quad \boldsymbol{\mu}_k^{(t+1)} = \frac{\sum_{i=1}^N \gamma_{ik}^{(t)} x_i}{\sum_{i=1}^N \gamma_{ik}^{(t)}}
+\]
+\[
+\boldsymbol{\Sigma}_k^{(t+1)} = \frac{\sum_{i=1}^N \gamma_{ik}^{(t)} (x_i - \boldsymbol{\mu}_k^{(t+1)})(x_i - \boldsymbol{\mu}_k^{(t+1)})^T}{\sum_{i=1}^N \gamma_{ik}^{(t)}}
+\]
+\end{mdframed}
+
+\begin{mdframed}[style=lbcubbox]
+\textcolor{lbcubblue}{\textbf{LB-CUB — Stochastic M-Step Optimization with Sparsity}}
+\vspace{0.5em}
+
+Using the $S$ Gibbs samples $\{(\mathbf{Z}^{(s)}, \mathbf{W}^{(s)})\}_{s=1}^S$:
+
+1. \textbf{Update Proportions:}
+\[
+w_g^{(t+1)} = \frac{1}{S \cdot I} \sum_{s=1}^S \sum_{i=1}^I z_{ig}^{(s)}, \qquad v_m^{(t+1)} = \frac{1}{S \cdot J} \sum_{s=1}^S \sum_{j=1}^J w_{jm}^{(s)}
+\]
+
+2. \textbf{Update CUB Parameters $(\pi_{gm}, \xi_{gm})$ over Observed Entries:}
+For each block $(g, m)$, maximize the average weighted CUB log-likelihood over observed data points:
+\[
+(\pi_{gm}^{(t+1)}, \xi_{gm}^{(t+1)}) = \arg\max_{\pi, \xi} \sum_{s=1}^S \sum_{i=1}^I \sum_{j=1}^J s_{ij} \, z_{ig}^{(s)} \, w_{jm}^{(s)} \, \log P(x_{ij} \mid \pi, \xi)
+\]
+\end{mdframed}
+
+\begin{mdframed}[style=examplebox]
+\textcolor{exgreen}{\textbf{Worked Example — Updating Proportions and Block Parameters}}
+\vspace{0.5em}
+
+After completing a full Gibbs sweep, suppose the sampled matrices are:
+\[
+\mathbf{Z}^{(1)} = \begin{pmatrix}
+1 & 0 \\ 0 & 1 \\ 1 & 0 \\ 0 & 1 \\ 1 & 0
+\end{pmatrix}, \quad
+\mathbf{W}^{(1)} = \begin{pmatrix}
+1 & 0 \\ 1 & 0 \\ 0 & 1 \\ 0 & 1
+\end{pmatrix}
+\]
+1. \textbf{Updated Mixing Weights:}
+\[
+w_1^{(1)} = \frac{1+0+1+0+1}{5} = 0.6, \quad w_2^{(1)} = 0.4; \qquad v_1^{(1)} = \frac{1+1+0+0}{4} = 0.5, \quad v_2^{(1)} = 0.5
+\]
+
+2. \textbf{Sub-matrix for Block $(1,1)$ Optimization ($z_{ig}=1, w_{jm}=1$):}
+The observations corresponding to Row Cluster 1 ($\{1, 3, 5\}$) and Column Cluster 1 ($\{1, 2\}$) with $s_{ij}=1$ are:
+\[
+x_{11} = 4, \quad x_{31} = 5, \quad x_{32} = 4, \quad x_{51} = 3
+\]
+Numerical 2D optimization maximizes the log-likelihood of these 4 observed entries over $(\pi_{11}, \xi_{11})$:
+\[
+\max_{\pi_{11}, \xi_{11}} \left[ \ln P(4 \mid \pi_{11}, \xi_{11}) + \ln P(5 \mid \pi_{11}, \xi_{11}) + \ln P(4 \mid \pi_{11}, \xi_{11}) + \ln P(3 \mid \pi_{11}, \xi_{11}) \right]
+\]
+
+\vspace{0.5em}
+\textbf{Python Block Optimization (L-BFGS-B):}
+\begin{verbatim}
+from scipy.optimize import minimize
+
+def block_neg_loglike(params, ratings):
+    pi, xi = params
+    return -np.sum([np.log(cub_pmf(r, pi, xi)) for r in ratings])
+
+# Ratings in Block (1,1) where S_ij = 1
+ratings_block_11 = np.array([4, 5, 4, 3])
+
+# 2D Bounded Optimization for (pi, xi) in (0, 1] x (0, 1]
+res = minimize(block_neg_loglike, x0=[0.5, 0.5], args=(ratings_block_11,),
+               bounds=[(0.001, 1.0), (0.001, 1.0)], method='L-BFGS-B')
+pi_11_hat, xi_11_hat = res.x
+\end{verbatim}
+\end{mdframed}
+
+---
+
+\section{Summary of Core Differences}
+
+The mathematical and algorithmic distinctions between the classical Gaussian Mixture Model (GMM) and the Latent Block CUB (LB-CUB) model center on four key pillars:
+
+\begin{enumerate}
+    \item \textbf{Dual Clustering Structure (Co-clustering vs. One-way Clustering):}\\
+    GMM performs standard one-way clustering, grouping observations along a single dimension (rows). In contrast, LB-CUB performs simultaneous co-clustering over two dimensions (rows into $G$ clusters and columns into $M$ clusters), creating a block-segmented matrix structure.
+    
+    \item \textbf{Distinct Probability Mass Function for Discrete Ratings:}\\
+    GMM uses a continuous multivariate Gaussian probability density function $\phi(\mathbf{x}_i \mid \boldsymbol{\mu}_k, \boldsymbol{\Sigma}_k)$. LB-CUB models discrete ordinal ratings using the CUB probability mass function $P(x_{ij} = r \mid \pi_{gm}, \xi_{gm})$, which explicitly disentangles psychological uncertainty ($\pi_{gm}$) from feeling/preference ($\xi_{gm}$).
+    
+    \item \textbf{Intractable E-Step Requiring Gibbs Sampling:}\\
+    In GMM, the conditional expectation of latent row indicators factors cleanly into an analytical closed-form expression ($\mathcal{O}(NK)$). In LB-CUB, row and column assignments are cross-dependent given the data matrix $\mathbf{X}$. The joint conditional distribution $P(\mathbf{Z}, \mathbf{W} \mid \mathbf{X})$ does not factorize cleanly, rendering exact marginalization computationally intractable ($G^I \times M^J$). Consequently, we replace the exact E-step with a stochastic SE-step (Monte Carlo EM / SEM), sampling cluster assignments via a Gibbs sampler.
+    
+    \item \textbf{Numerical M-Step Optimization:}\\
+    The M-step in GMM yields exact, closed-form updates for means $\boldsymbol{\mu}_k$, covariances $\boldsymbol{\Sigma}_k$, and weights $\boldsymbol{\pi}$. In LB-CUB, while the mixing proportions $(w_g, v_m)$ have simple closed forms, the block CUB parameters $(\pi_{gm}, \xi_{gm})$ have no closed-form solution. Instead, we use numerical optimization routines (such as L-BFGS-B or Nelder-Mead) over bounded 2D parameter spaces for each of the $G \times M$ sub-blocks.
+\end{enumerate}
+
+\begin{table}[h!]
+\centering
+\small
+\begin{tabular}{lll}
+\toprule
+\textbf{Feature} & \textbf{Gaussian Mixture Model (GMM)} & \textbf{Latent Block CUB (LB-CUB)} \\
+\midrule
+\textbf{Clustering Axis} & One-way (Rows only) & Two-way Co-clustering (Rows \& Columns) \\
+\textbf{Prob. Density / Mass} & Continuous Gaussian Density $\phi(\cdot)$ & Discrete CUB Mass Function $P(x_{ij} \mid \pi, \xi)$ \\
+\textbf{E-Step Feasibility} & Closed-form analytical responsibilities & Intractable; requires Gibbs sampling (SE-step) \\
+\textbf{M-Step Parameter Optimization} & Closed-form updates for $(\boldsymbol{\mu}, \boldsymbol{\Sigma}, \boldsymbol{\pi})$ & Numerical 2D optimization for $(\pi_{gm}, \xi_{gm})$ \\
+\bottomrule
+\end{tabular}
+\caption{Summary of architectural differences between standard GMM and Latent Block CUB.}
+\end{table}
+
+\end{document}

@@ -4,10 +4,10 @@
 .Rproj
 *.tar.gz
 *.Rcheck/
-Notes/*.aux
-Notes/*.log
-Notes/*.out
-Notes/*.toc
-Notes/*.gz
+Notes/**/*.aux
+Notes/**/*.log
+Notes/**/*.out
+Notes/**/*.toc
+Notes/**/*.gz
 .DS_Store
 context.txt
