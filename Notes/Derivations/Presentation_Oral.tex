@@ -1,0 +1,580 @@
+% =====================================================================
+% Diaporama pour l'oral : dérivations du modèle CUB-LBM (SEM-Gibbs + ICL)
+% Compilation : pdflatex Presentation_Oral.tex   (deux fois)
+% Astuce : \documentclass[...,handout]{beamer} supprime les animations
+% =====================================================================
+\documentclass[aspectratio=169,10pt]{beamer}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb,bm}
+\usepackage{xcolor}
+\usepackage[most]{tcolorbox}
+\usepackage{booktabs}
+
+% ---------- Couleurs : une couleur par famille de paramètres ----------
+\definecolor{colpi}{RGB}{0,92,184}      % pi    : bleu
+\definecolor{colxi}{RGB}{214,69,0}      % xi    : orange
+\definecolor{colnu}{RGB}{0,140,70}      % nu    : vert
+\definecolor{colal}{RGB}{128,40,160}    % alpha : violet
+\definecolor{colbe}{RGB}{0,140,150}     % beta  : turquoise
+\definecolor{colcn}{RGB}{190,30,60}     % comptages N : rouge carmin
+\definecolor{colkey}{RGB}{170,0,0}      % mots clés : rouge sombre
+\definecolor{hlyellow}{RGB}{255,240,150}
+\definecolor{colslides}{RGB}{175,115,200}
+
+% ---------- Thème ----------
+\usetheme{Madrid}
+\usecolortheme[named=colslides]{structure}
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{footline}[frame number]
+\setbeamerfont{frametitle}{size=\large}
+
+% ---------- Macros de couleur (utilisables en mode mathématique) ----------
+\newcommand{\cpi}{\textcolor{colpi}{\pi}}
+\newcommand{\cxi}{\textcolor{colxi}{\xi}}
+\newcommand{\cnu}{\textcolor{colnu}{\nu}}
+\newcommand{\ca}{\textcolor{colal}{\alpha}}
+\newcommand{\cbe}{\textcolor{colbe}{\beta}}
+\newcommand{\cN}{\textcolor{colcn}{N}}
+\newcommand{\1}{\mathbf{1}}
+\newcommand{\Bin}{\mathcal{B}}
+\DeclareMathOperator*{\argmax}{arg\,max}
+% mot clé en gras coloré
+\newcommand{\key}[1]{\textcolor{colkey}{\textbf{#1}}}
+% surlignage jaune (texte) et (formule)
+\newcommand{\hl}[1]{\colorbox{hlyellow}{#1}}
+\newcommand{\hlm}[1]{\colorbox{hlyellow}{$\displaystyle #1$}}
+% boîte « résultat »
+\newtcolorbox{resultat}[1][]{colback=colnu!8,colframe=colnu!70!black,
+  boxrule=0.8pt,arc=2pt,left=4pt,right=4pt,top=3pt,bottom=3pt,
+  fonttitle=\bfseries\small,#1}
+\newtcolorbox{attention}[1][]{colback=colxi!8,colframe=colxi!80!black,
+  boxrule=0.8pt,arc=2pt,left=4pt,right=4pt,top=3pt,bottom=3pt,#1}
+\newtcolorbox{idee}[1][]{colback=colpi!7,colframe=colpi!80!black,
+  boxrule=0.8pt,arc=2pt,left=4pt,right=4pt,top=3pt,bottom=3pt,#1}
+\newcommand{\code}[1]{\textcolor{colkey!70!black}{\texttt{#1}}}
+
+\title[Dérivations CUB-LBM]{Co-clustering de données ordinales\\
+\normalsize Modèle à blocs latents CUB --- SEM-Gibbs et ICL : dérivations pas à pas}
+\author{Eoin Brereton Hurley}
+\institute{M2 MALIA --- Model-Based Machine Learning}
+\date{}
+
+\begin{document}
+
+\begin{frame}[plain]
+  \titlepage
+\end{frame}
+
+\begin{frame}{Plan}
+  \tableofcontents
+\end{frame}
+
+% =====================================================================
+\section{Notations}
+% =====================================================================
+\begin{frame}{Notations}
+  \small
+  \begin{columns}[T]
+  \column{0.52\textwidth}
+  \begin{itemize}
+    \item $n$ lignes, $d$ colonnes, $m$ modalités ordinales $\{1,\dots,m\}$
+    \item $K$ classes de lignes, $L$ classes de colonnes
+    \item $x_{ih}$ : observation de la ligne $i$, colonne $h$
+    \item $z_{ik}=\1\{z_i=k\}$, $\; w_{h\ell}=\1\{w_h=\ell\}$
+    \item $n_k=\sum_i z_{ik}$, $\; d_\ell=\sum_h w_{h\ell}$
+  \end{itemize}
+  \column{0.46\textwidth}
+  \begin{itemize}
+    \item $\ca_k$, $\cbe_\ell$ : proportions des classes
+    \item $\cpi_{k\ell},\cxi_{k\ell}$ : paramètres CUB du bloc $(k,\ell)$
+    \item $\cN_{k\ell r}=\sum_{i,h}z_{ik}w_{h\ell}\1\{x_{ih}=r\}$ : \key{comptages} du bloc
+  \end{itemize}
+  \end{columns}
+  \vspace{2mm}
+  \begin{idee}
+  $b(r;\cxi)=\binom{m-1}{r-1}\cxi^{\,m-r}(1-\cxi)^{r-1}$ \quad (binomiale décalée)\\[1mm]
+  $p(r;\cpi,\cxi)=\cpi\, b(r;\cxi)+(1-\cpi)\dfrac1m$ \quad (loi \key{CUB})
+  \end{idee}
+  \vspace{1mm}
+  \footnotesize\textbf{Code couleur :}
+  \textcolor{colpi}{$\pi$ bleu} ;
+  \textcolor{colxi}{$\xi$ orange} ;
+  \textcolor{colnu}{$\nu$ vert} ;
+  \textcolor{colal}{$\alpha$ violet} ;
+  \textcolor{colbe}{$\beta$ turquoise} ;
+  \textcolor{colcn}{$N$ rouge}.
+\end{frame}
+
+\begin{frame}{Deux faits utilisés partout}
+  \begin{enumerate}
+    \item Comme exactement un $z_{ik}$ vaut 1 :
+    \[ \log f(z_i)=\sum_k z_{ik}\log f(k). \]
+    \item $b(\cdot;\cxi)$ est une loi de probabilité (théorème du binôme) :
+    \[ \sum_{r=1}^m\binom{m-1}{r-1}\cxi^{m-r}(1-\cxi)^{r-1}=(\cxi+1-\cxi)^{m-1}=1. \]
+    Donc $\displaystyle\sum_r p(r;\cpi,\cxi)=\cpi+(1-\cpi)=1$ : la CUB est bien une loi.
+  \end{enumerate}
+\end{frame}
+
+% =====================================================================
+\section{Le modèle CUB et son EM}
+% =====================================================================
+\begin{frame}{Le modèle CUB : interprétation}
+  \[ P(R=r)=\hlm{\cpi\binom{m-1}{r-1}\cxi^{m-r}(1-\cxi)^{r-1}+(1-\cpi)\frac1m} \]
+  \begin{itemize}
+    \item Avec probabilité $\cpi$ : réponse \key{avec ressenti} (binomiale décalée $1+\Bin(m-1,1-\cxi)$).
+    \item Avec probabilité $1-\cpi$ : réponse \key{au hasard} (uniforme, incertitude).
+    \item $\cxi$ grand $\Rightarrow$ réponses basses ; $\cxi$ petit $\Rightarrow$ réponses hautes.
+  \end{itemize}
+  \pause
+  \begin{idee}
+  \textbf{Variable latente :} $V\sim\text{Bernoulli}(\cpi)$ avec
+  $P(R=r\mid V=1)=b(r;\cxi)$ et $P(R=r\mid V=0)=\frac1m$.\\
+  En sommant sur $V$ on retrouve la CUB : c'est un \key{mélange à deux composantes}.
+  \end{idee}
+\end{frame}
+
+\begin{frame}{EM pour une CUB : point de départ}
+  Données : comptages $c_1,\dots,c_m$ ($c_r$ = nombre d'observations égales à $r$), $N=\sum_r c_r$.
+  \[ \ell(\cpi,\cxi)=\sum_{r=1}^m c_r\log\Big(\cpi\, b(r;\cxi)+\frac{1-\cpi}{m}\Big) \]
+  \begin{attention}
+  \textbf{Pourquoi ne pas dériver directement ?} La somme est \emph{à l'intérieur} du logarithme :
+  \[\frac{\partial\ell}{\partial\cpi}=\sum_r c_r\frac{b(r;\cxi)-1/m}{p(r;\cpi,\cxi)}=0\]
+  n'a pas de solution explicite. La variable latente $V$ rend le problème facile.
+  \end{attention}
+\end{frame}
+
+\begin{frame}{EM : pourquoi la vraisemblance augmente (Jensen)}
+  Soit $\theta'$ la valeur courante. Pour une observation égale à $r$ :
+  \[
+  \log p(r;\theta)=\log\sum_v P(v\mid r;\theta')\frac{P(r,v;\theta)}{P(v\mid r;\theta')}
+  \;\ge\;\sum_v P(v\mid r;\theta')\log\frac{P(r,v;\theta)}{P(v\mid r;\theta')}
+  \]
+  (inégalité de Jensen, $\log$ concave). En sommant :
+  \[
+  \ell(\theta)\;\ge\; Q(\theta\mid\theta')+H(\theta'),\qquad
+  Q(\theta\mid\theta')=\sum_r c_r\sum_v P(v\mid r;\theta')\log P(r,v;\theta)
+  \]
+  avec égalité en $\theta=\theta'$.
+  \begin{resultat}
+  Maximiser $Q$ ne peut qu'\key{augmenter} $\ell$ : l'EM ne diminue jamais la vraisemblance.
+  \end{resultat}
+\end{frame}
+
+\begin{frame}{Étape E : probabilité a posteriori du « ressenti »}
+  Formule de Bayes, aux paramètres courants :
+  \[
+  \cnu_r=P(V=1\mid R=r)=\frac{P(R=r\mid V=1)P(V=1)}{P(R=r)}
+  \]
+  \begin{resultat}
+  \[ \hlm{\cnu_r=\frac{\cpi\, b(r;\cxi)}{\cpi\, b(r;\cxi)+(1-\cpi)/m}} \]
+  \end{resultat}
+  \vspace{1mm}
+  \textbf{Interprétation :} $\cnu_r$ est la probabilité qu'une réponse égale à $r$ vienne de la composante
+  « ressenti » plutôt que de l'uniforme.\\[1mm]
+  \footnotesize \textit{Code :} ligne \code{nu <- pi*pb/(pi*pb+(1-pi)/m)} de \code{fit\_cub\_counts()}.
+\end{frame}
+
+\begin{frame}{La fonction $Q$ se sépare en $\pi$ et $\xi$}
+  Avec $\log P(r,v)=v[\log\cpi+\log b(r;\cxi)]+(1-v)[\log(1-\cpi)-\log m]$ et $v\to\cnu_r$ :
+  \[
+  Q=\sum_r c_r\Big\{\cnu_r\big[\log\cpi+\log b(r;\cxi)\big]+(1-\cnu_r)\big[\log(1-\cpi)-\log m\big]\Big\}
+  \]
+  On pose
+  \[
+  \textcolor{colpi}{S}=\sum_r c_r\cnu_r,\qquad
+  \textcolor{colxi}{A}=\sum_r c_r\cnu_r(m-r),\qquad
+  \textcolor{colxi}{B}=\sum_r c_r\cnu_r(r-1).
+  \]
+  Comme $\log b=\log\binom{m-1}{r-1}+(m-r)\log\cxi+(r-1)\log(1-\cxi)$ :
+  \[
+  Q=\underbrace{\textcolor{colpi}{S}\log\cpi+(N-\textcolor{colpi}{S})\log(1-\cpi)}_{\text{ne dépend que de }\pi}
+  +\underbrace{\textcolor{colxi}{A}\log\cxi+\textcolor{colxi}{B}\log(1-\cxi)}_{\text{ne dépend que de }\xi}+\text{cste}
+  \]
+  \hl{On maximise donc $\cpi$ et $\cxi$ séparément.}
+\end{frame}
+
+\begin{frame}{Étape M pour $\pi$}
+  \[
+  \frac{\partial Q}{\partial\cpi}=\frac{\textcolor{colpi}{S}}{\cpi}-\frac{N-\textcolor{colpi}{S}}{1-\cpi}=0
+  \;\Longleftrightarrow\;
+  \textcolor{colpi}{S}(1-\cpi)=\cpi(N-\textcolor{colpi}{S})
+  \;\Longleftrightarrow\;
+  \textcolor{colpi}{S}=\cpi N
+  \]
+  \begin{resultat}
+  \[ \hlm{\cpi=\frac{\sum_r c_r\cnu_r}{\sum_r c_r}} \]
+  \end{resultat}
+  \textbf{C'est un maximum :}
+  $\dfrac{\partial^2 Q}{\partial\cpi^2}=-\dfrac{S}{\cpi^2}-\dfrac{N-S}{(1-\cpi)^2}<0$.\\[2mm]
+  \textbf{Interprétation :} le nouveau $\cpi$ est la \key{moyenne des probabilités a posteriori} de répondre avec ressenti.
+\end{frame}
+
+\begin{frame}{Étape M pour $\xi$}
+  \[
+  \frac{\partial Q}{\partial\cxi}=\frac{\textcolor{colxi}{A}}{\cxi}-\frac{\textcolor{colxi}{B}}{1-\cxi}=0
+  \;\Longleftrightarrow\;
+  \textcolor{colxi}{A}(1-\cxi)=\textcolor{colxi}{B}\,\cxi
+  \;\Longleftrightarrow\;
+  \cxi=\frac{\textcolor{colxi}{A}}{\textcolor{colxi}{A}+\textcolor{colxi}{B}}
+  \]
+  \pause
+  Or $A+B=\sum_r c_r\cnu_r\big[(m-r)+(r-1)\big]=(m-1)\,\textcolor{colpi}{S}$, donc
+  \begin{resultat}
+  \[ \hlm{\cxi=\frac{\sum_r c_r\cnu_r\,(m-r)}{(m-1)\sum_r c_r\cnu_r}} \]
+  \end{resultat}
+  \textbf{Maximum :} $\dfrac{\partial^2Q}{\partial\cxi^2}=-\dfrac{A}{\cxi^2}-\dfrac{B}{(1-\cxi)^2}<0$.\\[1mm]
+  \textbf{Interprétation :} c'est l'estimateur du maximum de vraisemblance d'une probabilité binomiale,
+  avec poids $c_r\cnu_r$ ($r-1\sim\Bin(m-1,1-\cxi)$).
+\end{frame}
+
+\begin{frame}{Exemple numérique ($m=3$, $c=(50,30,20)$, départ $\pi=\xi=0{,}5$)}
+  \small
+  $b(\cdot;0{,}5)=(0{,}25;\,0{,}5;\,0{,}25)$ donc
+  $\cnu=(0{,}4286;\;0{,}6;\;0{,}4286)$.
+  \begin{align*}
+  \textcolor{colpi}{S}&=50(0{,}4286)+30(0{,}6)+20(0{,}4286)=48{,}0\\
+  \textcolor{colxi}{A}&=2\cdot50(0{,}4286)+1\cdot30(0{,}6)+0=60{,}857\\
+  \textcolor{colxi}{B}&=0+1\cdot30(0{,}6)+2\cdot20(0{,}4286)=35{,}143
+  \end{align*}
+  \[ \cpi=\frac{48}{100}=0{,}48,\qquad \cxi=\frac{60{,}857}{60{,}857+35{,}143}=0{,}634
+  \qquad(\text{vérif. : }A+B=96=(m-1)S) \]
+  La log-vraisemblance passe de $-106{,}75$ à $-104{,}41$ après 2 itérations (elle croît toujours).
+  Limite : $\pi\approx0{,}429$, $\xi\approx0{,}850$ (log-vraisemblance $-102{,}97$).
+  \begin{attention}
+  Convergence lente : la vraisemblance est très plate quand $\pi$ est petit.
+  \end{attention}
+\end{frame}
+
+\begin{frame}{Cas dégénérés et lien avec le code}
+  \begin{itemize}
+    \item Si $\cpi\to0$ : $\cnu_r\to0$, $S\to0$ et $\cxi=A/((m-1)S)$ devient $0/0$ :
+          $\cxi$ \key{n'est pas identifiable} (données uniformes quel que soit $\xi$).
+    \item Si $S=0$, le code garde l'ancien $\cxi$.
+    \item $\cpi,\cxi$ sont bornés dans $[10^{-6},\,1-10^{-6}]$ (pas de $\log 0$).
+    \item Bloc vide ($N=0$) : paramètres inchangés.
+  \end{itemize}
+  \begin{idee}
+  \textbf{Code :} \code{fit\_cub\_counts()} dans \code{R/cub.R} --- \code{nu} = étape E, \code{s} = $S$,
+  \code{pi\_new} $=S/N$, \code{xi\_new} $=A/((m-1)S)$.
+  \end{idee}
+\end{frame}
+
+% =====================================================================
+\section{Modèle à blocs latents}
+% =====================================================================
+\begin{frame}{Modèle à blocs latents : vraisemblance complète}
+  Hypothèses : $z_i\sim\mathcal M(1,\ca)$, $w_h\sim\mathcal M(1,\cbe)$ indépendants ;
+  cellules indépendantes sachant $(z,w)$ avec $x_{ih}\mid z_{ik}=w_{h\ell}=1\sim\text{CUB}(\cpi_{k\ell},\cxi_{k\ell})$.
+  \[
+  p(x,z,w;\theta)=\prod_{i,k}\ca_k^{z_{ik}}\;\prod_{h,\ell}\cbe_\ell^{w_{h\ell}}\;
+  \prod_{i,h,k,\ell}p(x_{ih};\cpi_{k\ell},\cxi_{k\ell})^{z_{ik}w_{h\ell}}
+  \]
+  \[
+  \log p(x,z,w;\theta)=\sum_{i,k}z_{ik}\log\ca_k+\sum_{h,\ell}w_{h\ell}\log\cbe_\ell
+  +\sum_{i,h,k,\ell}z_{ik}w_{h\ell}\log p(x_{ih};\cpi_{k\ell},\cxi_{k\ell})
+  \]
+  \begin{attention}
+  La vraisemblance \emph{observée} $\sum_{z,w}p(x,z,w)$ a $K^nL^d$ termes : impossible à calculer.
+  \end{attention}
+\end{frame}
+
+\begin{frame}{Réécriture avec les comptages de blocs}
+  Dans la 3\textsuperscript{e} somme, on regroupe les cellules par valeur $r$ :
+  \[
+  \sum_{i,h}z_{ik}w_{h\ell}\log p(x_{ih};\theta_{k\ell})
+  =\sum_{r=1}^m\underbrace{\Big(\sum_{i,h}z_{ik}w_{h\ell}\1\{x_{ih}=r\}\Big)}_{\cN_{k\ell r}}\log p(r;\theta_{k\ell})
+  \]
+  \begin{resultat}
+  \[
+  \hlm{\log p(x,z,w;\theta)=\sum_k n_k\log\ca_k+\sum_\ell d_\ell\log\cbe_\ell
+  +\sum_{k,\ell,r}\cN_{k\ell r}\log p(r;\cpi_{k\ell},\cxi_{k\ell})}
+  \]
+  \end{resultat}
+  \textbf{Les trois groupes de paramètres} $\ca$, $\cbe$ et $(\cpi,\cxi)$ sont dans \hl{trois termes séparés} :
+  pour $(z,w)$ donné, on les maximise indépendamment (c'est l'étape M).\\[1mm]
+  \footnotesize\textit{Code :} \code{complete\_loglik()} (\code{R/icl.R}) ; \code{block\_counts()} calcule $\cN=Z^\top(I_rW)$.
+\end{frame}
+
+\begin{frame}{Étape M pour $\alpha$ : multiplicateur de Lagrange}
+  Maximiser $\displaystyle\sum_k n_k\log\ca_k$ sous la contrainte $\sum_k\ca_k=1$ :
+  \[
+  \mathcal L(\ca,\lambda)=\sum_k n_k\log\ca_k-\lambda\Big(\sum_k\ca_k-1\Big)
+  \]
+  \[
+  \frac{\partial\mathcal L}{\partial\ca_k}=\frac{n_k}{\ca_k}-\lambda=0
+  \;\Longrightarrow\;\ca_k=\frac{n_k}{\lambda}
+  \]
+  Contrainte : $\sum_k\ca_k=\dfrac{n}{\lambda}=1\Rightarrow\lambda=n$.
+  \begin{resultat}
+  \[ \hlm{\ca_k=\frac{n_k}{n}}\qquad\text{et, par symétrie,}\qquad \hlm{\cbe_\ell=\frac{d_\ell}{d}} \]
+  \end{resultat}
+  \textbf{Maximum global :} la fonction est concave sur le simplexe.
+  \textit{Sans Lagrange :} $\sum_k n_k\log\ca_k-\sum_k n_k\log\frac{n_k}{n}=-n\,\mathrm{KL}(\hat\ca\|\ca)\le0$ (inégalité de Gibbs).\\[1mm]
+  \footnotesize\textit{Code :} \code{tabulate(z, K)/length(z)} dans \code{m\_step()}.
+\end{frame}
+
+\begin{frame}{Étape M pour les paramètres de bloc $(\pi_{k\ell},\xi_{k\ell})$}
+  Les termes en $(\cpi_{k\ell},\cxi_{k\ell})$ sont
+  \[ \sum_{r=1}^m\cN_{k\ell r}\log\big(\cpi_{k\ell}\,b(r;\cxi_{k\ell})+(1-\cpi_{k\ell})/m\big), \]
+  c'est \hl{exactement la log-vraisemblance CUB} avec $c_r=\cN_{k\ell r}$. Les blocs ne partagent rien :
+  on applique l'EM de la section précédente \emph{bloc par bloc} (EM interne, démarrage à chaud) :
+  \[
+  \cnu_{k\ell r}=\frac{\cpi_{k\ell}b(r;\cxi_{k\ell})}{\cpi_{k\ell}b(r;\cxi_{k\ell})+(1-\cpi_{k\ell})/m},\quad
+  \cpi_{k\ell}=\frac{\sum_r\cN_{k\ell r}\cnu_{k\ell r}}{\sum_r\cN_{k\ell r}},\quad
+  \cxi_{k\ell}=\frac{\sum_r\cN_{k\ell r}\cnu_{k\ell r}(m-r)}{(m-1)\sum_r\cN_{k\ell r}\cnu_{k\ell r}}
+  \]
+  \begin{idee}
+  Les $m$ comptages $(\cN_{k\ell 1},\dots,\cN_{k\ell m})$ sont une \key{statistique exhaustive} du bloc :
+  chaque itération coûte $O(m)$ au lieu de $O(n_kd_\ell)$.
+  \end{idee}
+\end{frame}
+
+% =====================================================================
+\section{L'étape SE : échantillonneur de Gibbs}
+% =====================================================================
+\begin{frame}{Pourquoi simuler ? (SEM)}
+  L'étape E de l'EM exigerait la loi a posteriori
+  \[ p(z,w\mid x;\theta)=\frac{p(x,z,w;\theta)}{\sum_{z',w'}p(x,z',w';\theta)} \]
+  \begin{itemize}
+    \item Dénominateur : $K^nL^d$ termes.
+    \item $z$ et $w$ sont multipliés dans $\prod p(x_{ih};\theta_{k\ell})^{z_{ik}w_{h\ell}}$ :
+          la loi a posteriori \key{ne se factorise pas} en lignes et colonnes.
+  \end{itemize}
+  \begin{idee}
+  \textbf{SEM :} à chaque itération,\\
+  \textbf{SE} --- on \key{simule} $(z,w)$ par Gibbs ; \quad
+  \textbf{M} --- on maximise $\log p(x,z,w;\theta)$ aux $(z,w)$ simulés.\\
+  Pour Gibbs, il suffit des lois \emph{conditionnelles} : le dénominateur géant disparaît.
+  \end{idee}
+\end{frame}
+
+\begin{frame}{Conditionnelle des lignes sachant les colonnes}
+  À $w$ et $\theta$ fixés, la log-vraisemblance complète est une somme sur $i$ :
+  \[
+  \log p(x,z,w;\theta)=\underbrace{\sum_{h,\ell}w_{h\ell}\log\cbe_\ell}_{\text{sans }z}
+  +\sum_{i=1}^n\sum_k z_{ik}\Big[\log\ca_k+\sum_{h,\ell}w_{h\ell}\log p(x_{ih};\theta_{k\ell})\Big]
+  \]
+  Donc, sachant $w$, les lignes sont \key{indépendantes} et
+  \begin{resultat}
+  \[
+  \hlm{P(z_{ik}=1\mid x,w;\theta)=\frac{\ca_k\prod_{h,\ell}p(x_{ih};\theta_{k\ell})^{w_{h\ell}}}
+  {\sum_{k'=1}^K\ca_{k'}\prod_{h,\ell}p(x_{ih};\theta_{k'\ell})^{w_{h\ell}}}}
+  \]
+  \end{resultat}
+  Le dénominateur n'a que $K$ termes. \textbf{Par symétrie} pour les colonnes :
+  \[ P(w_{h\ell}=1\mid x,z;\theta)\;\propto\;\cbe_\ell\prod_{i,k}p(x_{ih};\theta_{k\ell})^{z_{ik}} \]
+\end{frame}
+
+\begin{frame}{Pourquoi alterner les deux conditionnelles ?}
+  Tirer $z\sim p(z\mid x,w)$ puis $w\sim p(w\mid x,z)$ = \key{un balayage de Gibbs}.\\[2mm]
+  C'est une chaîne de Markov sur $(z,w)$ dont la loi stationnaire est $p(z,w\mid x;\theta)$
+  (chaque étape laisse cette loi invariante).\\[3mm]
+  Conséquences dans l'algorithme :
+  \begin{itemize}
+    \item l'étape SE = \code{n\_gibbs} balayages (1 par défaut) ;
+    \item une période de chauffe (\key{burn-in}) est nécessaire pour oublier l'initialisation.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Passage en log et forme matricielle}
+  Les produits de centaines de probabilités sous-déparent (\emph{underflow}) : on travaille avec les scores
+  \[
+  s_{ik}=\log\ca_k+\sum_{h,\ell}w_{h\ell}\log p(x_{ih};\theta_{k\ell}),
+  \qquad P(z_{ik}=1\mid\cdot)=\frac{e^{s_{ik}}}{\sum_{k'}e^{s_{ik'}}}\;(\text{softmax}).
+  \]
+  On regroupe les cellules de la ligne $i$ par valeur $r$ et classe de colonne $\ell$ :
+  \[
+  \sum_h w_{h\ell}\log p(x_{ih};\theta_{k\ell})=\sum_{r=1}^m\underbrace{(I_rW)_{i\ell}}_{\sum_h w_{h\ell}\1\{x_{ih}=r\}}\log P_{k\ell r},
+  \quad I_r=(\1\{x_{ih}=r\})_{ih},\; W=(w_{h\ell})
+  \]
+  \begin{resultat}
+  \[
+  S=\mathbf 1\log\ca^\top+\sum_{r=1}^m(I_rW)\,(\log P_{\cdot\cdot r})^\top,\qquad
+  T=\mathbf 1\log\cbe^\top+\sum_{r=1}^m(I_r^\top Z)\,\log P_{\cdot\cdot r}
+  \]
+  \end{resultat}
+  \footnotesize $\log P_{k\ell r}=\log p(r;\cpi_{k\ell},\cxi_{k\ell})$. Aucune boucle sur les cellules : tout est produit matriciel
+  (\code{gibbs\_sweep()}, \code{R/sem\_gibbs.R}).
+\end{frame}
+
+\begin{frame}{L'astuce de Gumbel-max : énoncé}
+  \begin{idee}
+  \textbf{Propriété.} Soient $s_1,\dots,s_K$ des réels et $G_1,\dots,G_K$ i.i.d.\ Gumbel$(0,1)$
+  (fonction de répartition $F(g)=e^{-e^{-g}}$). Alors
+  \[ \hlm{P\Big(\argmax_k(s_k+G_k)=j\Big)=\frac{e^{s_j}}{\sum_k e^{s_k}}} \]
+  \end{idee}
+  \vspace{2mm}
+  \textbf{Intérêt :} tirer une catégorie à partir des \emph{scores} sans jamais calculer $e^{s}$
+  (pas d'underflow) ni normaliser.\\[2mm]
+  \textbf{Simulation d'une Gumbel :} si $U\sim\mathcal U(0,1)$, $G=-\log(-\log U)$ car
+  \[ P(G\le g)=P(-\log U\ge e^{-g})=P\big(U\le e^{-e^{-g}}\big)=e^{-e^{-g}}. \]
+  \footnotesize\textit{Code :} \code{-log(-log(runif(...)))} puis \code{max.col(...)} dans \code{draw\_categorical()}.
+\end{frame}
+
+\begin{frame}{Gumbel-max : démonstration}
+  \small
+  On conditionne par $G_j=g$. « $j$ gagne » $\iff G_k<g+s_j-s_k$ pour tout $k\neq j$ ; par indépendance :
+  \[
+  \prod_{k\ne j}\exp\!\big(-e^{-(g+s_j-s_k)}\big)=\exp\!\Big(-e^{-g}\sum_{k\ne j}e^{s_k-s_j}\Big)
+  \]
+  On intègre contre la densité $f(g)=e^{-g}e^{-e^{-g}}$ de $G_j$ et on pose $u=e^{-g}$ ($du=-e^{-g}dg$) :
+  \[
+  \int_{-\infty}^{\infty}e^{-g}e^{-e^{-g}}\exp\!\Big(-e^{-g}\!\!\sum_{k\ne j}e^{s_k-s_j}\Big)dg
+  =\int_0^\infty\exp\!\Big(-u\sum_k e^{s_k-s_j}\Big)du
+  =\frac{1}{\sum_k e^{s_k-s_j}}=\hlm{\frac{e^{s_j}}{\sum_k e^{s_k}}}\;\;\blacksquare
+  \]
+\end{frame}
+
+% =====================================================================
+\section{L'algorithme SEM-Gibbs complet}
+% =====================================================================
+\begin{frame}{Algorithme complet}
+  \small
+  \begin{enumerate}
+    \item \textbf{Initialisation :} k-means sur les lignes et sur les colonnes, $(\cpi,\cxi)$ aléatoires, une étape M.
+    \item \textbf{Pour $t=1,\dots,T$} ($T=100$ par défaut) :
+    \begin{itemize}
+      \item \textcolor{colkey}{\textbf{SE}} : \code{n\_gibbs} balayages ($z\mid w$, puis $w\mid z$) ;
+      \item \textcolor{colnu}{\textbf{M}} : $\ca_k=n_k/n$, $\cbe_\ell=d_\ell/d$, EM interne par bloc sur $\cN_{k\ell r}$ ;
+      \item si $t>T_0$ (burn-in, $T_0=40$) : on cumule les paramètres.
+    \end{itemize}
+    \item $\hat\theta$ = \hl{moyenne} des paramètres après burn-in.
+    \item \textbf{Chaîne finale} à $\hat\theta$ fixé : fréquences d'appartenance $\Rightarrow$ \hl{probabilités d'appartenance} ;
+          mode $\Rightarrow$ partitions $(\hat z,\hat w)$.
+    \item Calcul de l'\textbf{ICL} en $(\hat z,\hat w,\hat\theta)$.
+    \item On répète \code{n\_init} fois (20 par défaut) et on garde le \hl{meilleur ICL}.
+  \end{enumerate}
+\end{frame}
+
+\begin{frame}{Pourquoi moyenner les paramètres ? D'où viennent les probabilités ?}
+  À l'itération $t$, $\theta^{(t)}=\argmax_\theta\log p(x,z^{(t)},w^{(t)};\theta)$.
+  Comme $(z^{(t)},w^{(t)})$ est aléatoire, $\theta^{(t)}$ \key{ne converge pas vers un point} :
+  c'est une chaîne de Markov qui fluctue autour d'un maximum local.
+  \begin{resultat}
+  \[ \hat\theta=\frac1{T-T_0}\sum_{t=T_0+1}^{T}\theta^{(t)}\qquad\text{(théorème ergodique, après burn-in)} \]
+  \end{resultat}
+  \textbf{Probabilités d'appartenance} : à $\hat\theta$ fixé, avec $z^{(t)}_{ik}$ l'indicateur du $t$-ième tirage après burn-in,
+  \[
+  \hat\tau_{ik}=\frac1{T-T_0}\sum_{t=T_0+1}^T z^{(t)}_{ik}\;\xrightarrow[T\to\infty]{}\;P(z_{ik}=1\mid x;\hat\theta)
+  \]
+  (loi des grands nombres pour les chaînes ergodiques). Affectation : $\hat z_i=\argmax_k\hat\tau_{ik}$ (règle MAP).
+\end{frame}
+
+% =====================================================================
+\section{Le critère ICL}
+% =====================================================================
+\begin{frame}{ICL : définition}
+  Choix de $(K,L)$ : log de la probabilité marginale des données \emph{et} des partitions,
+  \[
+  \text{ICL}(K,L)=\log p(x,\hat z,\hat w\mid K,L)=\log\!\int p(x,\hat z,\hat w\mid\theta)\,p(\theta)\,d\theta.
+  \]
+  Avec des \emph{a priori} indépendants :
+  \[
+  p(x,z,w\mid K,L)=\underbrace{p(z\mid K)}_{\int p(z;\ca)p(\ca)d\ca}\;
+  \underbrace{p(w\mid L)}_{\int p(w;\cbe)p(\cbe)d\cbe}\;
+  \underbrace{p(x\mid z,w)}_{\int p(x\mid z,w;\cpi,\cxi)p(\cpi,\cxi)\,d\cpi\,d\cxi}
+  \]
+  \begin{idee}
+  On traite séparément : les proportions (intégrale exacte + Stirling) et les paramètres de blocs (approximation BIC).
+  \end{idee}
+\end{frame}
+
+\begin{frame}{ICL : proportions de classes (Dirichlet + Stirling)}
+  \small
+  A priori Dirichlet$(\tfrac12,\dots,\tfrac12)$ sur $\ca$ :
+  \[
+  p(z\mid K)=\frac{\Gamma(K/2)}{\Gamma(1/2)^K}\;\frac{\prod_k\Gamma(n_k+\tfrac12)}{\Gamma(n+\tfrac K2)}.
+  \]
+  Stirling : $\log\Gamma(x+a)\approx(x+a-\tfrac12)\log x-x+\tfrac12\log2\pi$. En gardant les termes qui croissent avec $n$ :
+  \begin{align*}
+  \log p(z\mid K)&\approx\sum_k(n_k\log n_k-n_k)-\Big(\big(n+\tfrac{K-1}{2}\big)\log n-n\Big)\\
+  &=\sum_k n_k\log\frac{n_k}{n}-\frac{K-1}{2}\log n
+  \end{align*}
+  \begin{resultat}
+  Comme $\hat\ca_k=n_k/n$ est l'EMV :
+  \[ \log p(z\mid K)\approx\log p(z;\hat\ca)-\tfrac{K-1}{2}\log n,\qquad
+     \log p(w\mid L)\approx\log p(w;\hat\cbe)-\tfrac{L-1}{2}\log d \]
+  \end{resultat}
+\end{frame}
+
+\begin{frame}{ICL : paramètres de blocs (BIC) et formule finale}
+  Pas de forme explicite pour $p(x\mid z,w)$ : approximation de Laplace/BIC avec
+  $2KL$ paramètres et $nd$ cellules :
+  \[ \log p(x\mid z,w)\approx\log p(x\mid z,w;\hat\cpi,\hat\cxi)-\frac{2KL}{2}\log(nd). \]
+  \begin{attention}
+  \textbf{Heuristique :} les cellules ne sont pas i.i.d.\ pour tous les paramètres (le bloc $(k,\ell)$
+  n'est informé que par $n_kd_\ell$ cellules) ; $\log(nd)$ est le choix standard dans la littérature des LBM.
+  \end{attention}
+  \begin{resultat}[title=Formule finale]
+  \[
+  \hlm{\text{ICL}(K,L)=\log p(x,\hat z,\hat w;\hat\theta)-\frac{K-1}{2}\log n-\frac{L-1}{2}\log d-KL\log(nd)}
+  \]
+  \end{resultat}
+  \footnotesize\textit{Code :} \code{icl\_value()} dans \code{R/icl.R}. \textbf{Plus l'ICL est grand, meilleur est le modèle.}
+\end{frame}
+
+\begin{frame}{ICL : nombre de paramètres et remarques}
+  \begin{columns}[T]
+  \column{0.42\textwidth}
+  \begin{tabular}{ll}
+  \toprule
+  Paramètres & Nombre\\
+  \midrule
+  $\ca$ & $K-1$\\
+  $\cbe$ & $L-1$\\
+  $(\cpi_{k\ell},\cxi_{k\ell})$ & $2KL$\\
+  \bottomrule
+  \end{tabular}\\[1mm]
+  {\footnotesize $\ca$ et $\cbe$ somment à 1 : un degré de liberté en moins.}
+  \column{0.56\textwidth}
+  \footnotesize
+  \begin{itemize}
+    \item Pour $(K,L)$ fixé, la pénalité est la même pour toutes les initialisations : classer par ICL $\equiv$ classer par log-vraisemblance complète.
+    \item Dans le code, $\hat\theta$ est la \emph{moyenne} SEM, pas l'EMV exact de la vraisemblance complète en $(\hat z,\hat w)$ : ICL légèrement approché.
+    \item La formule de l'article de Jacques \& Biernacki semble compter les proportions $nd$ fois ; on utilise la forme ci-dessus (chaque terme une fois).
+    \item ICL (vs BIC) pénalise aussi le chevauchement des classes : il favorise des classes bien séparées.
+  \end{itemize}
+  \end{columns}
+\end{frame}
+
+% =====================================================================
+\section{Récapitulatif}
+% =====================================================================
+\begin{frame}{Récapitulatif : formule $\leftrightarrow$ code}
+  \small
+  \begin{tabular}{lll}
+  \toprule
+  Résultat & Formule & Fonction (fichier)\\
+  \midrule
+  Probabilité a posteriori $\cnu_r$ & $\cpi b/(\cpi b+(1-\cpi)/m)$ & \code{fit\_cub\_counts} (\code{cub.R})\\
+  $\cpi$ & $\sum_r c_r\cnu_r/N$ & \code{fit\_cub\_counts}\\
+  $\cxi$ & $\sum_r c_r\cnu_r(m-r)/\big((m-1)\sum_r c_r\cnu_r\big)$ & \code{fit\_cub\_counts}\\
+  Log-vraisemblance complète & $\sum n_k\log\ca_k+\sum d_\ell\log\cbe_\ell+\sum\cN\log p$ & \code{complete\_loglik} (\code{icl.R})\\
+  $\ca_k,\;\cbe_\ell$ & $n_k/n,\;d_\ell/d$ & \code{m\_step} (\code{sem\_gibbs.R})\\
+  Conditionnelles de Gibbs & softmax des scores $S$, $T$ & \code{gibbs\_sweep} (\code{sem\_gibbs.R})\\
+  Tirage catégoriel & Gumbel-max & \code{draw\_categorical} (\code{utils.R})\\
+  ICL & $\log p-\frac{K-1}2\log n-\frac{L-1}2\log d-KL\log nd$ & \code{icl\_value} (\code{icl.R})\\
+  \bottomrule
+  \end{tabular}
+\end{frame}
+
+\begin{frame}{Questions probables à l'oral}
+  \small
+  \begin{enumerate}
+    \item Pourquoi ne peut-on pas maximiser directement la vraisemblance CUB ? Qu'apporte la variable latente ?
+    \item Montrer que l'EM augmente la vraisemblance (Jensen).
+    \item Dériver $\cpi$ et $\cxi$ ; pourquoi $A+B=(m-1)S$ ?
+    \item Que se passe-t-il si $\cpi\to0$ (identifiabilité de $\cxi$) ?
+    \item Dériver $\ca_k=n_k/n$ avec un multiplicateur de Lagrange.
+    \item Pourquoi les lignes sont-elles indépendantes sachant les colonnes ?
+    \item Pourquoi le dénominateur de Gibbs est-il peu coûteux, contrairement à la loi a posteriori de $(z,w)$ ?
+    \item Démontrer l'astuce de Gumbel-max.
+    \item Pourquoi moyenner les paramètres SEM plutôt que d'attendre la convergence ?
+    \item D'où viennent les trois termes de la pénalité ICL ? Pourquoi $\log(nd)$ pour les blocs ?
+  \end{enumerate}
+\end{frame}
+
+\end{document}

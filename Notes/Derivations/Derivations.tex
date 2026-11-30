@@ -1,0 +1,626 @@
+\documentclass[a4paper,11pt]{article}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{bm}
+\usepackage{soul}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{hyperref}
+\usepackage{enumitem}
+\usepackage{booktabs}
+\usepackage[a4paper,margin=2.5cm]{geometry}
+\hypersetup{colorlinks=false, linkcolor=cyan, urlcolor=cyan, linktoc=all}
+\newcommand{\1}{\mathbf{1}}
+\newcommand{\Bin}{\mathcal{B}}
+\DeclareMathOperator*{\argmax}{arg\,max}
+\newcommand{\code}[1]{\texttt{#1}}
+
+\title{Derivations for the CUB Latent Block Model\\
+\large Step-by-step proofs of every estimator and formula used in the package}
+\author{}
+\date{}
+
+\begin{document}
+\maketitle
+\tableofcontents
+
+\bigskip
+\noindent\textbf{How to read this document.}
+Every result used by the package \code{coclustOrdinal} is derived from
+scratch, in the order in which the algorithm needs it. Each section ends with
+a short \emph{link to the code}, so that at the oral you can go from the
+formula to the exact line. The results that end up in the code are boxed.
+
+\section{Notation}
+
+\begin{center}
+\begin{tabular}{ll}
+\toprule
+Symbol & Meaning \\
+\midrule
+$n,\ d$ & number of rows, number of columns \\
+$m$ & number of ordinal categories, values in $\{1,\dots,m\}$ \\
+$K,\ L$ & number of row clusters, number of column clusters \\
+$x_{ih}$ & observation in row $i$, column $h$ \\
+$z_{ik}=\1\{z_i=k\}$ & row $i$ belongs to row cluster $k$ \\
+$w_{h\ell}=\1\{w_h=\ell\}$ & column $h$ belongs to column cluster $\ell$ \\
+$\alpha_k,\ \beta_\ell$ & row / column cluster proportions \\
+$\pi_{k\ell},\ \xi_{k\ell}$ & CUB parameters of block $(k,\ell)$ \\
+$n_k=\sum_iz_{ik}$, $d_\ell=\sum_hw_{h\ell}$ & cluster sizes \\
+$N_{k\ell r}=\sum_{i,h}z_{ik}w_{h\ell}\1\{x_{ih}=r\}$ & number of cells equal to $r$ in block $(k,\ell)$ \\
+$b(r;\xi)=\binom{m-1}{r-1}\xi^{m-r}(1-\xi)^{r-1}$ & shifted binomial probability \\
+$p(r;\pi,\xi)=\pi\,b(r;\xi)+(1-\pi)/m$ & CUB probability \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\paragraph{Two facts used repeatedly.}
+\begin{itemize}
+  \item Since $z_{ik}\in\{0,1\}$ and exactly one $z_{ik}$ equals $1$ for a given $i$, any function of $z_i$ can be written
+  $f(z_i)=\prod_k f(k)^{z_{ik}}$ and $\log f(z_i)=\sum_kz_{ik}\log f(k)$.
+  \item $b(\cdot;\xi)$ is a probability distribution:
+  $\sum_{r=1}^m\binom{m-1}{r-1}\xi^{m-r}(1-\xi)^{r-1}=(\xi+1-\xi)^{m-1}=1$
+  by the binomial theorem. Hence $\sum_rp(r;\pi,\xi)=\pi+(1-\pi)=1$.
+\end{itemize}
+
+%=====================================================================
+\section{The CUB model: EM estimation of $(\pi,\xi)$}
+%=====================================================================
+
+\subsection{Set-up}
+
+We first treat a single CUB distribution observed through the counts
+$c_1,\dots,c_m$ ($c_r$ = number of observations equal to $r$,
+$N=\sum_rc_r$). Later, each block $(k,\ell)$ of the latent block model is
+exactly such a problem with $c_r=N_{k\ell r}$.
+
+The log-likelihood is
+\begin{equation}\label{eq:cub-ll}
+\ell(\pi,\xi)=\sum_{r=1}^mc_r\log\big(\pi\,b(r;\xi)+(1-\pi)/m\big).
+\end{equation}
+
+\paragraph{Why not set the derivative to zero directly?}
+Because of the sum \emph{inside} the logarithm,
+$\partial\ell/\partial\pi=\sum_rc_r\frac{b(r;\xi)-1/m}{p(r;\pi,\xi)}$
+and $\partial\ell/\partial\xi$ are nonlinear equations without closed-form
+solution. The latent-variable representation makes the problem easy.
+
+\subsection{Latent variable representation}
+
+Let $V\in\{0,1\}$ be a Bernoulli$(\pi)$ variable (``answers with feeling'' if $V=1$,
+``answers at random'' if $V=0$) and
+\[
+P(R=r\mid V=1)=b(r;\xi),\qquad P(R=r\mid V=0)=\frac1m.
+\]
+Marginalising $V$:
+$P(R=r)=\pi b(r;\xi)+(1-\pi)\frac1m=p(r;\pi,\xi)$, which is the CUB
+distribution. The complete-data distribution of one pair $(R,V)$ is
+\[
+P(R=r,V=v)=\big[\pi\,b(r;\xi)\big]^{v}\big[(1-\pi)/m\big]^{1-v}.
+\]
+
+\subsection{The EM algorithm as a lower bound}
+
+For any current value $\theta'=(\pi',\xi')$, define the posterior probability
+of $V=1$ given $R=r$,
+\[
+\nu_r=P(V=1\mid R=r;\theta').
+\]
+For every observation equal to $r$,
+\[
+\log p(r;\theta)
+=\log\sum_{v}P(r,v;\theta)
+=\log\sum_{v}P(v\mid r;\theta')\frac{P(r,v;\theta)}{P(v\mid r;\theta')}
+\;\ge\;\sum_vP(v\mid r;\theta')\log\frac{P(r,v;\theta)}{P(v\mid r;\theta')}
+\]
+by Jensen's inequality (the logarithm is concave). Summing over the data:
+\[
+\ell(\theta)\;\ge\;Q(\theta\mid\theta')+H(\theta'),
+\qquad
+Q(\theta\mid\theta')=\sum_{r}c_r\sum_{v}P(v\mid r;\theta')\log P(r,v;\theta),
+\]
+where $H(\theta')$ does not depend on $\theta$. Equality holds at
+$\theta=\theta'$. Hence maximising $Q$ over $\theta$ can only increase $\ell$:
+this is why \hl{EM never decreases the likelihood}.
+
+\subsection{E step}
+
+By Bayes' formula, evaluated at the current parameters $(\pi,\xi)$:
+\begin{equation}\label{eq:nu}
+\boxed{\;
+\nu_r=P(V=1\mid R=r)
+=\frac{\pi\,b(r;\xi)}{\pi\,b(r;\xi)+(1-\pi)/m}.\;}
+\end{equation}
+
+\subsection{The function $Q$}
+
+Using $\log P(r,v)=v\,[\log\pi+\log b(r;\xi)]+(1-v)[\log(1-\pi)-\log m]$
+and replacing $v$ by its posterior mean $\nu_r$,
+\[
+Q(\pi,\xi)=\sum_{r=1}^mc_r\Big\{\nu_r\big[\log\pi+\log b(r;\xi)\big]
++(1-\nu_r)\big[\log(1-\pi)-\log m\big]\Big\}.
+\]
+Expanding $\log b(r;\xi)=\log\binom{m-1}{r-1}+(m-r)\log\xi+(r-1)\log(1-\xi)$
+and collecting the terms that depend on $\pi$ and on $\xi$ separately, with
+\[
+S=\sum_rc_r\nu_r,\qquad
+A=\sum_rc_r\nu_r(m-r),\qquad
+B=\sum_rc_r\nu_r(r-1),
+\]
+we obtain
+\[
+Q(\pi,\xi)=\underbrace{S\log\pi+(N-S)\log(1-\pi)}_{\text{depends on }\pi\text{ only}}
++\underbrace{A\log\xi+B\log(1-\xi)}_{\text{depends on }\xi\text{ only}}
++\text{const}.
+\]
+\hl{$\pi$ and $\xi$ can therefore be maximised separately.}
+
+\subsection{M step for $\pi$}
+
+\[
+\frac{\partial Q}{\partial\pi}=\frac{S}{\pi}-\frac{N-S}{1-\pi}=0
+\;\Longleftrightarrow\;
+S(1-\pi)=\pi(N-S)
+\;\Longleftrightarrow\;
+S=\pi N .
+\]
+\begin{equation}\label{eq:pi}
+\boxed{\;\pi=\frac{S}{N}=\frac{\sum_rc_r\nu_r}{\sum_rc_r}.\;}
+\end{equation}
+\emph{It is a maximum:}
+$\dfrac{\partial^2Q}{\partial\pi^2}=-\dfrac{S}{\pi^2}-\dfrac{N-S}{(1-\pi)^2}<0$.
+\emph{Interpretation:} the new $\pi$ is the average posterior probability
+of answering with feeling.
+
+\subsection{M step for $\xi$}
+
+\[
+\frac{\partial Q}{\partial\xi}=\frac{A}{\xi}-\frac{B}{1-\xi}=0
+\;\Longleftrightarrow\;
+A(1-\xi)=B\xi
+\;\Longleftrightarrow\;
+\xi=\frac{A}{A+B}.
+\]
+Now $A+B=\sum_rc_r\nu_r\big[(m-r)+(r-1)\big]=(m-1)S$, so
+\begin{equation}\label{eq:xi}
+\boxed{\;\xi=\frac{A}{(m-1)S}
+=\frac{\sum_rc_r\nu_r(m-r)}{(m-1)\sum_rc_r\nu_r}.\;}
+\end{equation}
+\emph{It is a maximum:}
+$\dfrac{\partial^2Q}{\partial\xi^2}=-\dfrac{A}{\xi^2}-\dfrac{B}{(1-\xi)^2}<0$
+(as $A,B\ge0$ and not both zero).
+\emph{Interpretation:} the shifted binomial part has
+$r-1\sim\Bin(m-1,1-\xi)$; $\xi$ is the weighted average of $(m-r)/(m-1)$,
+i.e.\ one minus the weighted proportion of ``successes'' $(r-1)/(m-1)$,
+exactly the MLE of a binomial probability with weights $c_r\nu_r$.
+
+\subsection{Numerical illustration}
+
+Take $m=3$, counts $c=(50,30,20)$, start $\pi=\xi=0.5$.
+Then $b(\cdot;0.5)=(0.25,0.5,0.25)$ and
+\[
+\nu=\Big(\tfrac{0.5\cdot0.25}{0.5\cdot0.25+0.5/3},\ \cdots\Big)
+=(0.4286,\ 0.6,\ 0.4286).
+\]
+\[
+S=50(0.4286)+30(0.6)+20(0.4286)=48.0,\quad
+A=2\cdot50(0.4286)+1\cdot30(0.6)+0=60.857,\quad
+B=0+1\cdot30(0.6)+2\cdot20(0.4286)=35.143.
+\]
+So $\pi=48/100=0.48$ and $\xi=60.857/(60.857+35.143)=0.634$
+(check: $A+B=96=(m-1)S=2\cdot48$).
+The log-likelihood \eqref{eq:cub-ll} goes from $-106.75$ to $-104.41$ after the
+second iteration and keeps increasing, as guaranteed. The convergence is slow:
+the limit is $\pi\approx0.429$, $\xi\approx0.850$
+(log-likelihood $-102.97$), because the likelihood is very flat along some
+directions when $\pi$ is small.
+
+\subsection{Degenerate cases (and what the code does)}
+\begin{itemize}
+  \item If $\pi\to0$ then $\nu_r\to0$, $S\to0$ and $\xi=A/((m-1)S)$ becomes
+  $0/0$: $\xi$ is \emph{not identifiable} (the data look uniform whatever $\xi$).
+  \item If $S=0$ the code keeps the previous $\xi$.
+  \item $\pi,\xi$ are clamped to $[10^{-6},1-10^{-6}]$ so that no logarithm is $-\infty$.
+  \item If a block contains no cell ($N=0$), the parameters are left unchanged.
+\end{itemize}
+
+\paragraph{Link to the code.}
+\code{fit\_cub\_counts()} in \code{R/cub.R}: the line computing \code{nu} is
+\eqref{eq:nu}; \code{s} is $S$; \code{pi\_new} is \eqref{eq:pi};
+\code{xi\_new} is \eqref{eq:xi}. It iterates until the parameters change by
+less than \code{tol}.
+
+%=====================================================================
+\section{The latent block model}
+%=====================================================================
+
+\subsection{Complete-data likelihood}
+
+Assumptions: $z$ and $w$ independent; $z_i\sim\mathcal M(1,\alpha)$ i.i.d.;
+$w_h\sim\mathcal M(1,\beta)$ i.i.d.; cells independent given $(z,w)$, with
+$x_{ih}\mid z_{ik}=w_{h\ell}=1\sim\text{CUB}(\pi_{k\ell},\xi_{k\ell})$. Then
+\[
+p(x,z,w;\theta)=p(z;\alpha)\,p(w;\beta)\,p(x\mid z,w;\pi,\xi)
+\]
+with
+\[
+p(z;\alpha)=\prod_{i,k}\alpha_k^{z_{ik}},\qquad
+p(w;\beta)=\prod_{h,\ell}\beta_\ell^{w_{h\ell}},\qquad
+p(x\mid z,w)=\prod_{i,h,k,\ell}p(x_{ih};\pi_{k\ell},\xi_{k\ell})^{z_{ik}w_{h\ell}}.
+\]
+Taking logs,
+\begin{equation}\label{eq:cll}
+\log p(x,z,w;\theta)=
+\sum_{i,k}z_{ik}\log\alpha_k+\sum_{h,\ell}w_{h\ell}\log\beta_\ell
++\sum_{i,h,k,\ell}z_{ik}w_{h\ell}\log p(x_{ih};\pi_{k\ell},\xi_{k\ell}).
+\end{equation}
+
+\subsection{Rewriting with counts}
+
+In the third sum, group the cells by their value $r$:
+\[
+\sum_{i,h}z_{ik}w_{h\ell}\log p(x_{ih};\theta_{k\ell})
+=\sum_{r=1}^m\Big(\sum_{i,h}z_{ik}w_{h\ell}\1\{x_{ih}=r\}\Big)\log p(r;\theta_{k\ell})
+=\sum_{r=1}^mN_{k\ell r}\log p(r;\theta_{k\ell}).
+\]
+Since $\sum_iz_{ik}=n_k$ and $\sum_hw_{h\ell}=d_\ell$:
+\begin{equation}\label{eq:cll-counts}
+\boxed{\;\log p(x,z,w;\theta)=\sum_kn_k\log\alpha_k+\sum_\ell d_\ell\log\beta_\ell
++\sum_{k,\ell,r}N_{k\ell r}\log p(r;\pi_{k\ell},\xi_{k\ell}).\;}
+\end{equation}
+\hl{The three groups of parameters $\alpha$, $\beta$, $(\pi,\xi)$ appear in three
+separate terms}, so for \emph{given} $(z,w)$ they are maximised independently.
+This is what the M step does.
+
+\paragraph{Link to the code.}
+\code{complete\_loglik()} in \code{R/icl.R} computes exactly
+\eqref{eq:cll-counts}; \code{block\_counts()} in \code{R/utils.R} computes
+$N_{k\ell r}$ as $Z^\top(I_rW)$.
+
+%=====================================================================
+\section{M step for the proportions $\alpha$ and $\beta$}
+%=====================================================================
+
+\subsection{Constrained maximisation with a Lagrange multiplier}
+
+Maximise $f(\alpha)=\sum_{k=1}^Kn_k\log\alpha_k$ subject to $\sum_k\alpha_k=1$.
+Lagrangian:
+\[
+\mathcal L(\alpha,\lambda)=\sum_kn_k\log\alpha_k-\lambda\Big(\sum_k\alpha_k-1\Big).
+\]
+Stationarity in $\alpha_k$:
+\[
+\frac{\partial\mathcal L}{\partial\alpha_k}=\frac{n_k}{\alpha_k}-\lambda=0
+\;\Longrightarrow\;\alpha_k=\frac{n_k}{\lambda}.
+\]
+Constraint: $\sum_k\alpha_k=\frac1\lambda\sum_kn_k=\frac n\lambda=1$, so $\lambda=n$:
+\begin{equation}\label{eq:alpha}
+\boxed{\;\alpha_k=\frac{n_k}{n}.\;}
+\end{equation}
+\emph{Why a maximum:} $f$ is concave (sum of concave logarithms) on the
+simplex, so the stationary point is the global maximum.
+
+\paragraph{Alternative without Lagrange multiplier (Gibbs' inequality).}
+For any probability vector $\alpha$ and $\hat\alpha_k=n_k/n$,
+$\sum_kn_k\log\alpha_k-\sum_kn_k\log\hat\alpha_k
+=-n\,\mathrm{KL}(\hat\alpha\,\|\,\alpha)\le0$, with equality iff $\alpha=\hat\alpha$.
+
+\subsection{Columns}
+By symmetry, maximising $\sum_\ell d_\ell\log\beta_\ell$ under
+$\sum_\ell\beta_\ell=1$ gives
+\begin{equation}\label{eq:beta}
+\boxed{\;\beta_\ell=\frac{d_\ell}{d}.\;}
+\end{equation}
+
+\paragraph{Link to the code.}
+\code{m\_step()} in \code{R/sem\_gibbs.R}: \code{tabulate(z, K) / length(z)}
+and \code{tabulate(w, L) / length(w)}.
+
+%=====================================================================
+\section{M step for the block parameters $(\pi_{k\ell},\xi_{k\ell})$}
+%=====================================================================
+
+In \eqref{eq:cll-counts} the terms involving $(\pi_{k\ell},\xi_{k\ell})$ are
+\[
+\sum_{r=1}^mN_{k\ell r}\log\big(\pi_{k\ell}\,b(r;\xi_{k\ell})+(1-\pi_{k\ell})/m\big),
+\]
+which is \emph{exactly} the CUB log-likelihood \eqref{eq:cub-ll} with
+$c_r=N_{k\ell r}$ and $N=n_kd_\ell$ (the number of cells of the block).
+Blocks do not share parameters, so we apply Section~2 to each block
+separately:
+\begin{align*}
+\nu_{k\ell r}&=\frac{\pi_{k\ell}\,b(r;\xi_{k\ell})}{\pi_{k\ell}\,b(r;\xi_{k\ell})+(1-\pi_{k\ell})/m},\\
+\pi_{k\ell}&=\frac{\sum_rN_{k\ell r}\nu_{k\ell r}}{\sum_rN_{k\ell r}},\qquad
+\xi_{k\ell}=\frac{\sum_rN_{k\ell r}\nu_{k\ell r}(m-r)}{(m-1)\sum_rN_{k\ell r}\nu_{k\ell r}}.
+\end{align*}
+These equations are iterated until convergence (inner EM), starting from the
+values of the previous SEM iteration (``warm start'').
+
+\paragraph{Why only $m$ numbers per block matter.}
+The likelihood of a block depends on the data only through the counts
+$(N_{k\ell1},\dots,N_{k\ell m})$ (they are a sufficient statistic). This makes
+each inner EM cost $O(m)$ per iteration instead of $O(n_kd_\ell)$.
+
+\paragraph{Link to the code.}
+\code{m\_step()} loops over $(k,\ell)$ and calls
+\code{fit\_cub\_counts(N[k, l, ], m, pi[k, l], xi[k, l])}.
+
+%=====================================================================
+\section{The SE step: Gibbs sampling of $(z,w)$}
+%=====================================================================
+
+\subsection{Why simulation?}
+
+The exact E step of EM needs the posterior $p(z,w\mid x;\theta)$. We have
+\[
+p(z,w\mid x;\theta)=\frac{p(x,z,w;\theta)}{\sum_{z',w'}p(x,z',w';\theta)},
+\]
+and the denominator has $K^nL^d$ terms; moreover, because $z$ and $w$ are
+multiplied together inside $\prod p(x_{ih};\theta_{k\ell})^{z_{ik}w_{h\ell}}$,
+this posterior does not factorise over rows and columns. We therefore
+\emph{sample} from it with a Gibbs sampler, which only needs the
+\emph{conditional} distributions, and for those the intractable denominator
+cancels.
+
+\subsection{Conditional distribution of the row labels given the columns}
+
+Fix $w$ and $\theta$. As a function of $z$, the joint
+\eqref{eq:cll} is a sum over $i$ of terms involving a single $z_i$:
+\[
+\log p(x,z,w;\theta)=\underbrace{\sum_{h,\ell}w_{h\ell}\log\beta_\ell}_{\text{no }z}
++\sum_{i=1}^n\ \underbrace{\sum_kz_{ik}\Big[\log\alpha_k+\sum_{h,\ell}w_{h\ell}\log p(x_{ih};\theta_{k\ell})\Big]}_{=:\ g_i(z_i)}.
+\]
+Therefore $p(z\mid x,w;\theta)\propto\prod_ie^{g_i(z_i)}$: \hl{given $w$, the row labels are
+independent}, and
+\begin{equation}\label{eq:gibbs-z}
+\boxed{\;P(z_{ik}=1\mid x,w;\theta)
+=\frac{\alpha_k\prod_{h,\ell}p(x_{ih};\theta_{k\ell})^{w_{h\ell}}}
+{\sum_{k'=1}^K\alpha_{k'}\prod_{h,\ell}p(x_{ih};\theta_{k'\ell})^{w_{h\ell}}}.\;}
+\end{equation}
+The normalising constant is a sum of only $K$ terms.
+
+\subsection{Conditional distribution of the column labels given the rows}
+
+Symmetrically, grouping the terms by column $h$,
+\begin{equation}\label{eq:gibbs-w}
+\boxed{\;P(w_{h\ell}=1\mid x,z;\theta)
+=\frac{\beta_\ell\prod_{i,k}p(x_{ih};\theta_{k\ell})^{z_{ik}}}
+{\sum_{\ell'=1}^L\beta_{\ell'}\prod_{i,k}p(x_{ih};\theta_{k\ell'})^{z_{ik}}}.\;}
+\end{equation}
+
+\subsection{Why alternating the two conditionals is valid}
+
+Sampling $z\sim p(z\mid x,w)$ and then $w\sim p(w\mid x,z)$ is one sweep of the
+Gibbs sampler: it is a Markov chain on $(z,w)$ whose stationary distribution
+is $p(z,w\mid x;\theta)$ (each step leaves this distribution invariant).
+After enough sweeps the draws are (approximately) draws of the posterior.
+This is why one SE step is $n_\text{gibbs}$ sweeps (default 1) and why the
+algorithm runs a burn-in.
+
+\subsection{Log-space and matrix form}
+
+Products of hundreds of probabilities underflow, so we work with the scores
+\[
+s_{ik}=\log\alpha_k+\sum_{h,\ell}w_{h\ell}\log p(x_{ih};\theta_{k\ell}).
+\]
+Group the cells of row $i$ by their value $r$ and by the column cluster of the
+column:
+\[
+\sum_hw_{h\ell}\log p(x_{ih};\theta_{k\ell})
+=\sum_{r=1}^m\underbrace{\Big(\sum_hw_{h\ell}\1\{x_{ih}=r\}\Big)}_{=(I_rW)_{i\ell}}\log p(r;\theta_{k\ell}),
+\]
+where $I_r=(\1\{x_{ih}=r\})_{ih}$ and $W=(w_{h\ell})$. Hence
+\[
+s_{ik}=\log\alpha_k+\sum_{r=1}^m\sum_{\ell=1}^L(I_rW)_{i\ell}\,\log P_{k\ell r},
+\qquad\text{i.e.}\qquad
+S=\mathbf 1\log\alpha^\top+\sum_{r=1}^m(I_rW)\,(\log P_{\cdot\cdot r})^\top,
+\]
+with $\log P_{k\ell r}=\log p(r;\pi_{k\ell},\xi_{k\ell})$. Similarly, for columns,
+$t_{h\ell}=\log\beta_\ell+\sum_r\sum_k(I_r^\top Z)_{hk}\log P_{k\ell r}$,
+i.e.\ $T=\mathbf 1\log\beta^\top+\sum_r(I_r^\top Z)\log P_{\cdot\cdot r}$.
+Then $P(z_{ik}=1\mid\cdot)=e^{s_{ik}}/\sum_{k'}e^{s_{ik'}}$ (a softmax, which is
+invariant to adding a constant to the scores of a row).
+
+\subsection{Sampling a category from scores: the Gumbel-max trick}
+
+\textbf{Claim.} Let $s_1,\dots,s_K$ be real numbers and $G_1,\dots,G_K$ i.i.d.\
+Gumbel$(0,1)$ variables (cdf $F(g)=\exp(-e^{-g})$, density
+$f(g)=e^{-g}\exp(-e^{-g})$). Then
+\[
+P\Big(\argmax_k(s_k+G_k)=j\Big)=\frac{e^{s_j}}{\sum_ke^{s_k}}.
+\]
+\textbf{Proof.} Condition on $G_j=g$. The event ``$j$ wins'' means
+$G_k<g+s_j-s_k$ for all $k\ne j$, which by independence has probability
+\[
+\prod_{k\ne j}\exp\!\big(-e^{-(g+s_j-s_k)}\big)
+=\exp\!\Big(-e^{-g}\sum_{k\ne j}e^{s_k-s_j}\Big).
+\]
+Integrate against the density of $G_j$ and substitute $u=e^{-g}$
+($du=-e^{-g}dg$, $g\in(-\infty,\infty)\mapsto u\in(0,\infty)$):
+\[
+\int_{-\infty}^{\infty}e^{-g}e^{-e^{-g}}
+\exp\!\Big(-e^{-g}\sum_{k\ne j}e^{s_k-s_j}\Big)dg
+=\int_0^\infty\exp\!\Big(-u\sum_{k}e^{s_k-s_j}\Big)du
+=\frac{1}{\sum_ke^{s_k-s_j}}=\frac{e^{s_j}}{\sum_ke^{s_k}}.\ \blacksquare
+\]
+\textbf{How to simulate a Gumbel.} If $U\sim\mathcal U(0,1)$ then
+$G=-\log(-\log U)$ is Gumbel$(0,1)$, because
+$P(G\le g)=P(-\log U\ge e^{-g})=P(U\le\exp(-e^{-g}))=\exp(-e^{-g})$.
+This is the line \code{-log(-log(runif(...)))} of \code{draw\_categorical()}.
+The advantage: we never exponentiate the scores, so no underflow, and we do
+not need to normalise.
+
+\paragraph{Link to the code.}
+\code{gibbs\_sweep()} in \code{R/sem\_gibbs.R}:
+the loops over \code{r} build $S$ and $T$ above; \code{draw\_categorical()} in
+\code{R/utils.R} implements the Gumbel-max trick; \code{fix\_empty()} moves a
+member to any empty cluster.
+
+%=====================================================================
+\section{From the SEM chain to the final estimates}
+%=====================================================================
+
+\paragraph{Why parameters are averaged.}
+At iteration $t$, SEM draws $(z^{(t)},w^{(t)})$ and sets
+$\theta^{(t)}=\argmax_\theta\log p(x,z^{(t)},w^{(t)};\theta)$. Because
+$(z^{(t)},w^{(t)})$ is random, $\theta^{(t)}$ does not converge to a point: the
+sequence $(\theta^{(t)})$ is a Markov chain that fluctuates around a
+neighbourhood of a local maximum of the observed likelihood. After a burn-in of
+$T_0$ iterations (the chain forgets its starting point), the average
+\[
+\hat\theta=\frac1{T-T_0}\sum_{t=T_0+1}^T\theta^{(t)}
+\]
+is a stable estimate (the ergodic theorem for Markov chains).
+
+\paragraph{Membership probabilities.}
+With $\hat\theta$ fixed, the Gibbs chain is run again. If $z^{(t)}_{ik}$ is the
+indicator of the $t$-th draw after burn-in,
+\[
+\hat\tau_{ik}=\frac1{T-T_0}\sum_{t=T_0+1}^Tz^{(t)}_{ik}
+\;\xrightarrow[T\to\infty]{}\;P(z_{ik}=1\mid x;\hat\theta)
+\]
+by the law of large numbers for ergodic chains. The partition is
+$\hat z_i=\argmax_k\hat\tau_{ik}$ (the mode of the posterior, the
+MAP rule), and likewise for columns.
+
+%=====================================================================
+\section{The ICL criterion}
+%=====================================================================
+
+\subsection{Definition and goal}
+
+We want to choose $(K,L)$. The integrated completed likelihood is the
+log of the marginal probability of the data \emph{and} of the partitions
+(the clusters being the object of interest),
+\[
+\text{ICL}(K,L)=\log p(x,\hat z,\hat w\mid K,L)
+=\log\int p(x,\hat z,\hat w\mid\theta)\,p(\theta)\,d\theta,
+\]
+evaluated at the estimated partitions $(\hat z,\hat w)$. With independent priors,
+\[
+p(x,z,w\mid K,L)=p(z\mid K)\;p(w\mid L)\;p(x\mid z,w;K,L),
+\]
+with
+$p(z\mid K)=\int p(z;\alpha)p(\alpha)d\alpha$, $p(w\mid L)=\int p(w;\beta)p(\beta)d\beta$,
+$p(x\mid z,w)=\int p(x\mid z,w;\pi,\xi)p(\pi,\xi)d\pi\,d\xi$.
+
+\subsection{Mixing proportions: exact integral + Stirling}
+
+Choose a Dirichlet$(\tfrac12,\dots,\tfrac12)$ prior on $\alpha$ (Jeffreys). Using
+the Dirichlet normalisation,
+\[
+p(z\mid K)=\int\prod_k\alpha_k^{n_k}\,
+\frac{\Gamma(K/2)}{\Gamma(1/2)^K}\prod_k\alpha_k^{-1/2}d\alpha
+=\frac{\Gamma(K/2)}{\Gamma(1/2)^K}\;
+\frac{\prod_k\Gamma(n_k+\tfrac12)}{\Gamma(n+\tfrac K2)}.
+\]
+For large arguments Stirling's formula gives
+$\log\Gamma(x+a)\approx(x+a-\tfrac12)\log x-x+\tfrac12\log2\pi$. Applying it to
+$\Gamma(n_k+\tfrac12)$ ($a=\tfrac12$) and $\Gamma(n+\tfrac K2)$ ($a=\tfrac K2$),
+and keeping the terms that grow with $n$ (the others are $O(1)$):
+\begin{align*}
+\log p(z\mid K)
+&\approx\sum_k\big(n_k\log n_k-n_k\big)-\Big(\big(n+\tfrac{K-1}{2}\big)\log n-n\Big)+O(1)\\
+&=\sum_kn_k\log n_k-n\log n-\frac{K-1}{2}\log n+O(1)\\
+&=\sum_kn_k\log\frac{n_k}{n}-\frac{K-1}{2}\log n+O(1).
+\end{align*}
+Since $\hat\alpha_k=n_k/n$ is the maximum-likelihood value of $\alpha$
+(Section~3), the first term equals $\log p(z;\hat\alpha)=\sum_kn_k\log\hat\alpha_k$:
+\begin{equation}\label{eq:icl-alpha}
+\log p(z\mid K)\approx\log p(z;\hat\alpha)-\frac{K-1}{2}\log n,
+\qquad
+\log p(w\mid L)\approx\log p(w;\hat\beta)-\frac{L-1}{2}\log d.
+\end{equation}
+
+\subsection{Block parameters: BIC approximation}
+
+The integral $p(x\mid z,w)$ cannot be computed in closed form for the CUB
+model, so we use the Laplace/BIC approximation
+$\log\int p(x\mid z,w;\psi)p(\psi)d\psi\approx\log p(x\mid z,w;\hat\psi)-\frac{\nu_\psi}{2}\log(\text{sample size})$.
+Here $\psi=(\pi_{k\ell},\xi_{k\ell})_{k,\ell}$ has $\nu_\psi=2KL$ parameters,
+and each is estimated from cells; the sample size used is the total number of
+cells $nd$:
+\begin{equation}\label{eq:icl-block}
+\log p(x\mid z,w)\approx\log p(x\mid z,w;\hat\pi,\hat\xi)-\frac{2KL}{2}\log(nd).
+\end{equation}
+\emph{This last step is a heuristic}: the cells are not an i.i.d.\ sample with
+respect to all the parameters (only $n_kd_\ell$ cells inform block $(k,\ell)$),
+but $\log(nd)$ is the standard choice in the LBM literature
+(Keribin et al., Jacques \& Biernacki).
+
+\subsection{Putting it together}
+
+Adding \eqref{eq:icl-alpha} and \eqref{eq:icl-block} and using
+$\log p(x,z,w;\hat\theta)=\log p(z;\hat\alpha)+\log p(w;\hat\beta)+\log p(x\mid z,w;\hat\pi,\hat\xi)$
+(this is \eqref{eq:cll-counts}):
+\begin{equation}\label{eq:icl}
+\boxed{\;
+\text{ICL}(K,L)=\log p(x,\hat z,\hat w;\hat\theta)
+-\frac{K-1}{2}\log n-\frac{L-1}{2}\log d-KL\log(nd).\;}
+\end{equation}
+
+\paragraph{Parameter count.}
+$(K-1)+(L-1)+2KL$ free parameters:
+$\alpha$ and $\beta$ each lose one degree of freedom because they sum to one;
+each block has two parameters. The penalty of each group is
+$\tfrac12\log(\text{number of observations informing it})$:
+$\log n$ for $\alpha$, $\log d$ for $\beta$, $\log(nd)$ for the blocks.
+
+\paragraph{Remarks.}
+\begin{itemize}
+  \item The larger the ICL, the better; we maximise it.
+  \item In the code, $\hat\theta$ is the \emph{average} of the SEM parameters,
+  not the exact maximiser of the complete likelihood at $(\hat z,\hat w)$: the
+  ICL is therefore slightly approximate (it is a lower value than with the
+  exact maximiser).
+  \item For fixed $(K,L)$ all initialisations have the same penalty, so
+  ranking them by ICL is the same as ranking them by the complete
+  log-likelihood.
+  \item The formula printed in the Jacques--Biernacki paper seems to include
+  the mixing-proportion terms inside the sum over cells, which would count them
+  $nd$ times; \eqref{eq:icl} (each term once) is the one derived above.
+  \item Compared with BIC, ICL uses the complete likelihood and therefore also
+  penalises models whose clusters overlap (high entropy of the posterior),
+  favouring well separated clusters and, in general, fewer blocks.
+\end{itemize}
+
+\paragraph{Link to the code.}
+\code{icl\_value()} in \code{R/icl.R}:
+\code{loglik - (K-1)/2*log(n) - (L-1)/2*log(d) - K*L*log(n*d)}.
+
+%=====================================================================
+\section{Summary table: formula $\leftrightarrow$ code}
+%=====================================================================
+
+\begin{center}
+\begin{tabular}{lll}
+\toprule
+Result & Equation & Code \\
+\midrule
+Posterior of feeling $\nu_r$ & \eqref{eq:nu} & \code{fit\_cub\_counts}, \code{cub.R} \\
+$\pi=\sum c_r\nu_r/N$ & \eqref{eq:pi} & \code{fit\_cub\_counts} \\
+$\xi=\sum c_r\nu_r(m-r)/((m-1)\sum c_r\nu_r)$ & \eqref{eq:xi} & \code{fit\_cub\_counts} \\
+Complete log-likelihood & \eqref{eq:cll-counts} & \code{complete\_loglik}, \code{icl.R} \\
+$\alpha_k=n_k/n$, $\beta_\ell=d_\ell/d$ & \eqref{eq:alpha}, \eqref{eq:beta} & \code{m\_step}, \code{sem\_gibbs.R} \\
+Gibbs conditionals & \eqref{eq:gibbs-z}, \eqref{eq:gibbs-w} & \code{gibbs\_sweep}, \code{sem\_gibbs.R} \\
+Gumbel-max sampling & Section 5.6 & \code{draw\_categorical}, \code{utils.R} \\
+ICL & \eqref{eq:icl} & \code{icl\_value}, \code{icl.R} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\section{Possible oral questions on the derivations}
+\begin{enumerate}
+  \item Why can't we maximise the CUB likelihood directly? What does the latent variable bring?
+  \item Show that EM increases the likelihood (Jensen).
+  \item Derive $\pi$ and $\xi$; why is $\xi=A/(A+B)$ and why does $A+B=(m-1)S$?
+  \item What is the interpretation of $\nu_r$? What if $\pi\to0$?
+  \item Derive $\alpha_k=n_k/n$ with a Lagrange multiplier.
+  \item Why are the row labels independent given the column labels?
+  \item Why is the normalising constant of the Gibbs conditional cheap, and the one of the posterior of $(z,w)$ not?
+  \item Prove the Gumbel-max trick.
+  \item Why is the SEM parameter sequence averaged, and why is the chain not run until it converges to a point?
+  \item Where do the three terms of the ICL penalty come from? Why $\log(nd)$ for the blocks?
+\end{enumerate}
+
+\end{document}
